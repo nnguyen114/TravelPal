@@ -37,9 +37,9 @@ function setup(extra = {}) {
 
 describe('freeTime', () => {
   it('finds the longest gap of 90+ minutes inside the day', () => {
-    expect(freeTime(stops)).toEqual({ from: '12:45', to: '19:00' })
+    expect(freeTime(stops)).toEqual({ kind: 'gap', from: '12:45', to: '19:00' })
     expect(freeTime([dest('a', 0, 0, { startTime: '09:00:00', durationMin: 570 })])).toBeNull()
-    expect(freeTime([dest('a', 0, 0, { startTime: null })])).toEqual({ from: '09:00', to: '19:00' })
+    expect(freeTime([dest('a', 0, 0, { startTime: null })])).toEqual({ kind: 'untimed', count: 1 })
   })
 })
 

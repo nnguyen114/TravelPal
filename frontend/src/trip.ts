@@ -57,19 +57,74 @@ export function bestTime(d: Pick<Destination, 'visitAfter' | 'visitBefore' | 'da
 const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5))
 const toHHMM = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
 
-/** The longest stretch of at least 90 minutes with nothing planned, within a 09:00-19:00 day. */
-export function freeTime(stops: Destination[], dayStart = 9 * 60, dayEnd = 19 * 60): { from: string; to: string } | null {
-  const busy = stops.filter((s) => s.startTime).map((s) => [toMin(s.startTime!), toMin(s.startTime!) + (s.durationMin ?? 60)])
-    .sort((a, b) => a[0] - b[0])
-  let best: [number, number] | null = null
+type Span = [number, number]
+
+/** Minutes an entry keeps the traveler busy on its own day (flights run to the arrival, or past midnight). */
+function entrySpan(e: Entry): Span | null {
+  const d = e.details ?? {}
+  const startRaw = e.kind === 'FLIGHT' ? (d.departs ?? e.startTime) : e.startTime
+  if (!startRaw || e.kind === 'NOTE' || e.kind === 'CHOICE') return null
+  const start = toMin(startRaw)
+  if (e.kind === 'FLIGHT') return [start, d.arrives && !d.arrivesDay ? Math.max(toMin(d.arrives), start) : 24 * 60]
+  return [start, start + (e.kind === 'LODGING' ? 30 : 60)]
+}
+
+/** The part of the previous day's overnight flights that lands on this day: busy from midnight to arrival. */
+function carriedSpan(prev: Entry[]): Span | null {
+  const f = prev.find((e) => e.kind === 'FLIGHT' && e.details?.arrivesDay === 1 && e.details.arrives)
+  return f ? [0, toMin(f.details.arrives!)] : null
+}
+
+export type FreeTime = { kind: 'gap'; from: string; to: string } | { kind: 'untimed'; count: number }
+
+/**
+ * What can honestly be said about a day's spare time. Stops without a time make that unknowable, so say how many
+ * need one. Otherwise the longest stretch of 90+ minutes between 09:00 and 19:00 not covered by a timed stop or
+ * entry (including a flight that spans the day); null when there is none.
+ */
+export function freeTime(stops: Destination[], entries: Entry[] = [], prevEntries: Entry[] = [], dayStart = 9 * 60, dayEnd = 19 * 60): FreeTime | null {
+  const untimed = stops.filter((s) => !s.startTime).length
+  if (untimed > 0) return { kind: 'untimed', count: untimed }
+  const busy = [
+    ...stops.map((s): Span => [toMin(s.startTime!), toMin(s.startTime!) + (s.durationMin ?? 60)]),
+    ...entries.map(entrySpan), carriedSpan(prevEntries),
+  ].filter((x): x is Span => x !== null).sort((a, b) => a[0] - b[0])
+  let best: Span | null = null
   let t = dayStart
-  for (const [start, end] of [...busy, [dayEnd, dayEnd]]) {
+  for (const [start, end] of [...busy, [dayEnd, dayEnd] as Span]) {
     const gapEnd = Math.min(start, dayEnd)
     if (gapEnd - t >= 90 && (!best || gapEnd - t > best[1] - best[0])) best = [t, gapEnd]
     t = Math.max(t, end)
   }
-  return best && { from: toHHMM(best[0]), to: toHHMM(best[1]) }
+  return best && { kind: 'gap', from: toHHMM(best[0]), to: toHHMM(best[1]) }
 }
+
+export type DayRow = { type: 'stop'; stop: Destination; index: number; outOfOrder: boolean } | { type: 'entry'; entry: Entry }
+
+/**
+ * One chronological list: stops keep their visit order (the numbers on the map); timed flights, lodging and meals
+ * slot in before the first stop that starts later. A stop is flagged when its time is earlier than a stop visited
+ * before it: the times were set before the stops were reordered, and the server does not recompute them.
+ */
+export function dayRows(stops: Destination[], entries: Entry[]): DayRow[] {
+  let latest = ''
+  const rows: DayRow[] = stops.map((stop, index) => {
+    const t = stop.startTime?.slice(0, 5) ?? ''
+    const outOfOrder = !!t && t < latest
+    if (t > latest) latest = t
+    return { type: 'stop', stop, index, outOfOrder }
+  })
+  const timed = entries.filter((e) => e.startTime && e.kind !== 'NOTE' && e.kind !== 'CHOICE')
+    .sort((a, b) => a.startTime!.localeCompare(b.startTime!) || a.position - b.position)
+  for (const entry of timed) {
+    const at = rows.findIndex((r) => r.type === 'stop' && r.stop.startTime && r.stop.startTime.slice(0, 5) > entry.startTime!.slice(0, 5))
+    rows.splice(at < 0 ? rows.length : at, 0, { type: 'entry', entry })
+  }
+  return rows
+}
+
+/** Entries that stay above the timeline: notes, open choices and anything without a time. */
+export const sideEntries = (entries: Entry[]) => entries.filter((e) => !e.startTime || e.kind === 'NOTE' || e.kind === 'CHOICE')
 
 export function byDay(trip: Trip, destinations: Destination[]): Destination[][] {
   const days: Destination[][] = Array.from({ length: trip.dayCount }, () => [])

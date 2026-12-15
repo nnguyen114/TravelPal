@@ -1,12 +1,17 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { api } from './api'
 import { Modal } from './dialogs'
-import { KIND, canEdit, entrySummary } from './trip'
+import { KIND, canEdit, entrySummary, type DayRow } from './trip'
 import type { Entry, Trip } from './types'
 
-/** A day's flights, lodging, meal slots, notes and open choices. No map pin, not part of reordering. */
-export function EntryList({ trip, entries, date }: { trip: Trip; entries: Entry[]; date: string | null }) {
+/**
+ * A day's flights, lodging, meal slots, notes and open choices. No map pin, not part of reordering.
+ * With `rows` it is the day's single chronological list, and `renderStop` draws the stops among the entries.
+ */
+export function EntryList({ trip, entries, date, rows, renderStop }: {
+  trip: Trip; entries: Entry[]; date: string | null; rows?: DayRow[]; renderStop?: (row: Extract<DayRow, { type: 'stop' }>) => ReactNode
+}) {
   const qc = useQueryClient()
   const [editing, setEditing] = useState<Entry | null>(null)
   const editable = canEdit(trip)
@@ -18,11 +23,14 @@ export function EntryList({ trip, entries, date }: { trip: Trip; entries: Entry[
       qc.invalidateQueries({ queryKey: ['destinations', trip.id] })
     },
   })
-  if (entries.length === 0) return null
+  const items: DayRow[] = rows ?? entries.map((entry) => ({ type: 'entry', entry }))
+  if (items.length === 0) return null
   return (
     <>
-      <ul aria-label="Plans and notes" style={{ listStyle: 'none', margin: '16px 0 0', padding: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {entries.map((e) => {
+      <ol aria-label={rows ? 'Day plan' : 'Plans and notes'} style={{ listStyle: 'none', margin: '16px 0 0', padding: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {items.map((row) => {
+          if (row.type === 'stop') return renderStop?.(row)
+          const e = row.entry
           const [icon, label] = KIND[e.kind]
           const summary = entrySummary(e.kind, e.details, date)
           return (
@@ -46,7 +54,7 @@ export function EntryList({ trip, entries, date }: { trip: Trip; entries: Entry[
             </li>
           )
         })}
-      </ul>
+      </ol>
       {choose.error && <div role="alert" className="error" style={{ marginTop: 8 }}>{choose.error.message}</div>}
       {editing && <EditEntryDialog trip={trip} entry={editing} onClose={() => setEditing(null)} />}
     </>

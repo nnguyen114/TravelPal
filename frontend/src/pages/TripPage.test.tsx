@@ -253,11 +253,11 @@ it('shows entries on day cards: notes first, then by time, with Choose on a choi
   // Day 2 had no stops; its entries still give it a full card.
   const day2 = screen.getByRole('article', { name: 'Day 2' })
   expect(within(day2).queryByText('Nothing planned yet.')).not.toBeInTheDocument()
-  const rows = within(within(day2).getByRole('list', { name: 'Plans and notes' })).getAllByRole('listitem')
-  expect(rows.map((r) => r.textContent)).toEqual([
-    expect.stringContaining('Vincent bday'), expect.stringContaining('Check in hotel'), expect.stringContaining('Ebisu or Nakameguro'),
-    expect.stringContaining('Something in between')])
-  expect(within(rows[1]).getByText('Check-in')).toBeInTheDocument()
+  const side = within(within(day2).getByRole('list', { name: 'Plans and notes' })).getAllByRole('listitem')
+  expect(side.map((r) => r.textContent)).toEqual([expect.stringContaining('Vincent bday'), expect.stringContaining('Something in between')])
+  const rows = within(within(day2).getByRole('list', { name: 'Day plan' })).getAllByRole('listitem')
+  expect(rows.map((r) => r.textContent)).toEqual([expect.stringContaining('Check in hotel'), expect.stringContaining('Ebisu or Nakameguro')])
+  expect(within(rows[0]).getByText('Check-in')).toBeInTheDocument()
   expect(screen.getByRole('region', { name: 'Not on a day' })).toHaveTextContent('Pack an adapter')
 
   await userEvent.click(within(day2).getByRole('button', { name: 'Choose Pokemon Center' }))

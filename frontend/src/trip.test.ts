@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { bestTime, byDay, cityForDay, countdown, dayColor, dayDate, formatDay, formatDuration, formatRange, toInput } from './trip'
-import type { City, Destination, Trip } from './types'
+import { bestTime, byDay, cityForDay, countdown, dayColor, dayDate, formatDay, formatDuration, formatRange, toInput, freeTime, dayRows, sideEntries } from './trip'
+import type { City, Destination, Entry, Trip } from './types'
 
 const city = (name: string, startDate: string | null = null, endDate: string | null = null): City =>
   ({ id: name, name, lat: null, lng: null, startDate, endDate, locked: false })
@@ -62,5 +62,45 @@ describe('countdown', () => {
     expect(countdown('2027-04-02', '2027-04-05', on('2027-04-02'))).toBe('Day 1 of 4')
     expect(countdown('2027-04-02', '2027-04-05', on('2027-04-05'))).toBe('Day 4 of 4')
     expect(countdown('2027-04-02', '2027-04-05', on('2027-04-06'))).toBe('Done. Hope it was great')
+  })
+})
+
+const at = (id: string, startTime: string | null, durationMin: number | null = 60, position = 0): Destination =>
+  ({ ...dest(id, 0, position), startTime, durationMin })
+const ent = (title: string, kind: Entry['kind'], startTime: string | null, details: Entry['details'] = {}): Entry =>
+  ({ id: title, dayIndex: 0, position: 0, kind, title, startTime, details, source: null, version: 0 })
+
+describe('freeTime', () => {
+  it('asks for times instead of claiming a gap when stops are untimed', () => {
+    expect(freeTime([at('a', '09:00'), at('b', null), at('c', null)])).toEqual({ kind: 'untimed', count: 2 })
+  })
+  it('finds a genuinely free afternoon', () => {
+    expect(freeTime([at('a', '09:00', 120)])).toEqual({ kind: 'gap', from: '11:00', to: '19:00' })
+  })
+  it('merges overlapping stops and assumes an hour when the duration is missing', () => {
+    expect(freeTime([at('a', '09:00', 240), at('b', '10:00', 60), at('c', '14:00', null)])).toEqual({ kind: 'gap', from: '15:00', to: '19:00' })
+  })
+  it('counts timed entries as busy', () => {
+    const dinner = ent('Dinner', 'MEAL', '17:00')
+    expect(freeTime([at('a', '09:00', 60)], [ent('Lunch', 'MEAL', '12:00'), dinner])).toEqual({ kind: 'gap', from: '13:00', to: '17:00' })
+    expect(freeTime([at('a', '09:00', 60)], [ent('Hotel', 'LODGING', '10:15'), ent('Lunch', 'MEAL', '12:00'), ent('Dinner', 'MEAL', '14:00'), ent('Tea', 'MEAL', '16:00'), ent('Late', 'MEAL', '17:30')])).toBeNull()
+  })
+  it('treats an overnight flight as busy from departure and again on arrival day', () => {
+    const flight = ent('LAX → HND', 'FLIGHT', '10:15', { departs: '10:15', arrivesDay: 1, arrives: '15:20' })
+    expect(freeTime([at('a', '09:00', 60)], [flight])).toBeNull()
+    expect(freeTime([at('a', '16:00', 60)], [], [flight])).toEqual({ kind: 'gap', from: '17:00', to: '19:00' })
+    expect(freeTime([at('a', '09:00', 60)], [], [flight])).toEqual({ kind: 'gap', from: '15:20', to: '19:00' })
+  })
+})
+
+describe('dayRows', () => {
+  it('keeps visit order, slots timed entries by time, and flags stale stop times', () => {
+    const stops = [at('late', '09:54', 60, 0), at('early', '08:30', 60, 1), at('noon', '12:00', 60, 2)]
+    const rows = dayRows(stops, [ent('Dinner', 'MEAL', '19:00'), ent('Brunch', 'MEAL', '11:00'), ent('Note', 'NOTE', null)])
+    expect(rows.map((r) => (r.type === 'stop' ? r.stop.id : r.entry.title))).toEqual(['late', 'early', 'Brunch', 'noon', 'Dinner'])
+    expect(rows.flatMap((r) => (r.type === 'stop' ? [r.outOfOrder] : []))).toEqual([false, true, false])
+  })
+  it('puts notes, choices and untimed entries aside', () => {
+    expect(sideEntries([ent('n', 'NOTE', '10:00'), ent('c', 'CHOICE', null), ent('m', 'MEAL', '12:00'), ent('u', 'MEAL', null)]).map((e) => e.title)).toEqual(['n', 'c', 'u'])
   })
 })
