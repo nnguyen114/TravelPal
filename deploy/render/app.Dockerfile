@@ -1,6 +1,6 @@
 # Render: the web app and core-api in one service, so the app and its API share one address (cookies, live updates).
 # Build context is the repo root:  docker build -f deploy/render/app.Dockerfile -t travelpal-app .
-FROM node:22-slim AS web
+FROM node:24-slim AS web
 WORKDIR /web
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
