@@ -166,7 +166,7 @@ function Itinerary({ trip, destinations, entries, firstDay, onAssistant }: {
           </div>
         )}
         {days.map((stops, i) => (
-          <DayCard key={i} trip={trip} index={i} stops={stops} entries={entriesForDay(entries, i)} prevEntries={i > 0 ? entriesForDay(entries, i - 1) : []} active={activeDay === i} selectedId={selectedId}
+          <DayCard key={i} trip={trip} index={i} stops={stops} entries={entriesForDay(entries, i)} allEntries={entries} prevEntries={i > 0 ? entriesForDay(entries, i - 1) : []} active={activeDay === i} selectedId={selectedId}
             onSelect={(id) => { setSelectedId(id); setActiveDay(i) }} onAdd={() => setAdding(i)} onEdit={setEditing}
             onOptimize={() => optimize.mutate({ mode, scope: 'DAY', dayIndex: i })}
             onFindMore={(free) => setDiscover({ dayIndex: i, context: `Near Day ${i + 1} · free ${free}` })} />

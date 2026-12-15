@@ -21,12 +21,12 @@ export function addressLabel(address: string | null | undefined): string | undef
   return first && /^\d+[a-z]?([-–/]\d+[a-z]?)?$/i.test(first) && second ? `${first} ${second}` : first || undefined
 }
 
-export function DayCard({ trip, index, stops, entries, prevEntries, active, selectedId, onSelect, onAdd, onEdit, onOptimize, onFindMore }: {
-  trip: Trip; index: number; stops: Destination[]; entries: Entry[]; prevEntries: Entry[]; active: boolean; selectedId: string | null
+export function DayCard({ trip, index, stops, entries, prevEntries, allEntries, active, selectedId, onSelect, onAdd, onEdit, onOptimize, onFindMore }: {
+  trip: Trip; index: number; stops: Destination[]; entries: Entry[]; prevEntries: Entry[]; allEntries: Entry[]; active: boolean; selectedId: string | null
   onSelect: (id: string) => void; onAdd: () => void; onEdit: (d: Destination) => void; onOptimize: () => void
   onFindMore: (free: string) => void
 }) {
-  const free = stops.length > 0 ? freeTime(stops, entries, prevEntries) : null
+  const free = stops.length > 0 ? freeTime(stops, entries, prevEntries, { entries: allEntries, dayIndex: index }) : null
   const date = dayDate(trip, index)
   const color = dayColor(index)
   const reorder = useReorder(trip)
