@@ -37,12 +37,12 @@ def normalize_pem(value: str) -> str:
 
 
 def check_configured_key() -> None:
-    """Fail loudly at startup if the pinned key can't be read, instead of rejecting every call later."""
+    """Refuse to start if the pinned key can't be read, instead of rejecting every call later."""
     if raw := os.environ.get("INTERNAL_JWT_PUBLIC_KEY"):
         try:
             serialization.load_pem_public_key(normalize_pem(raw).encode())
         except ValueError:
-            log.error("INTERNAL_JWT_PUBLIC_KEY is not a readable public key; every internal call will be rejected")
+            raise RuntimeError("INTERNAL_JWT_PUBLIC_KEY is set but is not a readable public key") from None
 
 
 def verification_key(token: str):

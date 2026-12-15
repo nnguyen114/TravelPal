@@ -12,9 +12,10 @@ export class ApiError extends Error {
   }
 }
 
-async function send(path: string, init: RequestInit = {}): Promise<Response> {
+/** `bearer: false` for refresh/logout: an expired access token would be rejected before the cookie is even read. */
+async function send(path: string, init: RequestInit = {}, bearer = true): Promise<Response> {
   const headers = new Headers(init.headers)
-  if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
+  if (accessToken && bearer) headers.set('Authorization', `Bearer ${accessToken}`)
   // A FormData body (a file upload) gets its multipart Content-Type, with the boundary, from the browser.
   if (init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json')
   return fetch(path, { ...init, headers, credentials: 'same-origin' })
@@ -42,7 +43,7 @@ async function csrfHeader(): Promise<Record<string, string>> {
 
 /** Trades the HttpOnly refresh cookie for a new access token. Concurrent callers share one request. */
 export function refreshSession(): Promise<Session | null> {
-  refreshing ??= csrfHeader().then((headers) => send('/api/auth/refresh', { method: 'POST', headers }))
+  refreshing ??= csrfHeader().then((headers) => send('/api/auth/refresh', { method: 'POST', headers }, false))
     .then(async (res) => {
       if (!res.ok) {
         accessToken = null
@@ -75,7 +76,7 @@ export async function startSession(path: '/api/auth/login' | '/api/auth/register
 /** Forgets the access token even if the server can't be reached; the server ends the session when it can. */
 export async function endSession(): Promise<void> {
   try {
-    await send('/api/auth/logout', { method: 'POST', headers: await csrfHeader() })
+    await send('/api/auth/logout', { method: 'POST', headers: await csrfHeader() }, false)
   } finally {
     accessToken = null
   }
