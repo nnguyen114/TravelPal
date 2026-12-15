@@ -82,11 +82,12 @@ def test_pasted_keys_are_repaired(signer, monkeypatch):
         assert client.get("/internal/ping", headers=signer()).status_code == 200
 
 
-def test_unreadable_pinned_key_is_reported_at_startup(monkeypatch, caplog):
+def test_unreadable_pinned_key_fails_startup(monkeypatch):
     from app.security import check_configured_key
     monkeypatch.setenv("INTERNAL_JWT_PUBLIC_KEY", "not a key")
-    check_configured_key()
-    assert "not a readable public key" in caplog.text
+    with pytest.raises(RuntimeError, match="not a readable public key") as e:
+        check_configured_key()
+    assert "not a key" not in str(e.value)
 
 
 def test_api_description_is_not_published():
