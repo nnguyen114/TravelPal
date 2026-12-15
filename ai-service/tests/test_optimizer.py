@@ -233,3 +233,58 @@ def test_unlocated_places_stay_exactly_where_they_are_and_counts_agree():
     assert {n["id"] for n in out["needsReview"]} == {"Mystery bar", "Idea"}
     assert not {"Mystery bar", "Idea"} & (set(out["moved"]) | set(out["added"]) | set(out["unscheduled"]))
     assert out["scheduled"] == sum(1 for i in out["items"] if i["dayIndex"] is not None) == 3
+
+
+def sel(dests, ids, days=1):
+    return optimize(job(dests, days=days, scope="SELECTION", destinationIds=ids))
+
+
+def test_selection_keeps_timed_existing_stops_exactly():
+    # Deliberately bad route order: a free re-sequence would regroup these.
+    existing = [dest(*SHINJUKU[0], dayIndex=0, position=0, startTime="09:30"), dest(*ASAKUSA[0], dayIndex=0, position=1, startTime="12:00"),
+                dest(*SHINJUKU[1], dayIndex=0, position=2, startTime="15:00")]
+    r = by_id(sel(existing + [dest(*HARAJUKU[0])], ["Meiji Jingu"]))
+    for e in existing:
+        assert r[e["id"]]["dayIndex"] == 0 and r[e["id"]]["startTime"] == e["startTime"], e["id"]
+    order = [i["id"] for i in sorted((i for i in r.values() if i["dayIndex"] == 0), key=lambda i: i["position"])]
+    assert [x for x in order if x != "Meiji Jingu"] == [e["id"] for e in existing]
+    assert "Meiji Jingu" in order
+
+
+def test_selection_untimed_existing_stops_keep_order_and_have_no_time():
+    existing = [dest(*SHINJUKU[0], dayIndex=0, position=0), dest(*ASAKUSA[0], dayIndex=0, position=1), dest(*SHINJUKU[1], dayIndex=0, position=2)]
+    r = by_id(sel(existing + [dest(*HARAJUKU[0])], ["Meiji Jingu"]))
+    order = [i["id"] for i in sorted((i for i in r.values() if i["dayIndex"] == 0), key=lambda i: i["position"])]
+    assert [x for x in order if x != "Meiji Jingu"] == [e["id"] for e in existing]
+    assert all(r[e["id"]]["startTime"] is None for e in existing)
+
+
+def test_selection_idea_that_cannot_fit_overflows():
+    dinner = dest("Dinner", 35.6595, 139.7005, dayIndex=0, position=0, startTime="09:00", locked=True, durationMin=600)
+    out = sel([dinner, dest(*HARAJUKU[0])], ["Meiji Jingu"])
+    assert out["unscheduled"] == ["Meiji Jingu"] and by_id(out)["Dinner"]["startTime"] == "09:00"
+
+
+def test_overlapping_locked_dinners_need_review():
+    a = dest("Dinner A", 35.6595, 139.7005, dayIndex=0, position=0, startTime="19:00", locked=True, durationMin=120)
+    b = dest("Dinner B", 35.6600, 139.7010, dayIndex=0, position=1, startTime="20:00", locked=True, durationMin=90)
+    for out in (optimize(job([a, b], days=1)), sel([a, b, dest(*HARAJUKU[0])], ["Meiji Jingu"])):
+        assert [n["id"] for n in out["needsReview"] if "Overlaps" in n["reason"]] == ["Dinner B"]
+        assert by_id(out)["Dinner B"]["startTime"] == "20:00"
+
+
+def test_trip_scope_still_resequences_flexible_stops():
+    existing = [dest(*SHINJUKU[0], dayIndex=0, position=0), dest(*ASAKUSA[0], dayIndex=0, position=1), dest(*SHINJUKU[1], dayIndex=0, position=2)]
+    r = by_id(optimize(job(existing, days=1)))
+    assert abs(r["Shinjuku Gyoen"]["position"] - r["Omoide Yokocho"]["position"]) == 1
+
+
+def test_scheduled_unlocated_stop_is_held_and_flagged_in_day_and_same_day_runs():
+    reason = "No map location yet, so it can't be placed by distance"
+    for kw, flex in (({"scope": "DAY", "dayIndex": 0}, "FLEXIBLE"), ({}, "SAME_DAY")):
+        mystery = dest("Mystery bar", None, None, dayIndex=0, position=1, startTime="14:00", flexibility=flex)
+        existing = [dest(*SHINJUKU[0], dayIndex=0, position=0), mystery, dest(*SHINJUKU[1], dayIndex=0, position=2)]
+        out = optimize(job(existing, days=1, **kw))
+        r = by_id(out)
+        assert (r["Mystery bar"]["dayIndex"], r["Mystery bar"]["startTime"]) == (0, "14:00"), kw
+        assert {"id": "Mystery bar", "reason": reason} in out["needsReview"], kw
