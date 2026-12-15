@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { useAuth } from '../auth'
 import { InviteDialog } from '../dialogs'
@@ -20,26 +20,36 @@ export function TripHeader({ trip, tab, openProposals }: { trip: Trip; tab: Tab;
   const shown = others.slice(0, 3)
   const [inviting, setInviting] = useState(false)
   const [today] = useState(() => new Date())
+  const tabs = useRef<HTMLElement>(null)
+  // Phones: keep the open tab in view, and drop the right-edge fade once the row is scrolled to its end.
+  useEffect(() => {
+    tabs.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ inline: 'center', block: 'nearest' })
+  }, [tab])
+  const fade = (el: HTMLElement) => { el.dataset.end = String(el.scrollLeft + el.clientWidth >= el.scrollWidth - 4) }
   return (
     <header className="topbar trip-head">
       <div className="topbar-inner" style={{ paddingBottom: 0, flexDirection: 'column', alignItems: 'stretch' }}>
-        <div className="spread">
-          <div className="row" style={{ gap: 14 }}>
+        <div className="trip-bar">
+          <div className="trip-brand">
             <Link to="/" aria-label="TravelPal home"><Logo /></Link>
-            <div>
+            <div style={{ minWidth: 0 }}>
               <nav aria-label="Breadcrumb" style={{ fontSize: 13 }} className="muted">
                 <Link to="/trips" style={{ textDecoration: 'none' }}>My Trips</Link> <span aria-hidden="true">›</span> {trip.name}
               </nav>
               <h1 style={{ marginTop: 2, fontSize: 24, fontWeight: 800 }}>{trip.name}</h1>
             </div>
-            <div className="row" style={{ gap: 8 }}>
-              <span className="pill pill-date">{formatRange(trip.startDate, trip.endDate)}</span>
-              {trip.cities.map((c) => <span key={c.id} className="pill pill-city">{c.name}{c.locked && <LockIcon />}</span>)}
-              <CitiesButton trip={trip} />
-              <span className="pill pill-soon">{countdown(trip.startDate, trip.endDate, today)}</span>
-            </div>
           </div>
-          <div className="row" style={{ gap: 14 }}>
+          <p className="trip-meta muted">
+            {[
+              <span key="d">{formatRange(trip.startDate, trip.endDate)}</span>,
+              ...trip.cities.map((c) => <span key={c.id}>{c.name}{c.locked && <> <LockIcon /></>}</span>),
+              <span key="c">{countdown(trip.startDate, trip.endDate, today)}</span>,
+            ].flatMap((el, i) => (i ? [<span key={`s${i}`} aria-hidden="true"> · </span>, el] : [el]))}
+          </p>
+          <div className="trip-actions">
+            {canEdit(trip) && <button className="btn btn-primary" onClick={() => setInviting(true)}><LinkIcon /> Invite</button>}
+            {canEdit(trip) && <Link className="btn" to={`/trips/${trip.id}/import`}>Import</Link>}
+            <CitiesButton trip={trip} />
             <div style={{ display: 'flex' }} aria-label={`${trip.members.length} members`}>
               {shown.map((m, i) => (
                 <span key={m.userId} className="avatar" title={m.displayName} style={{ background: AVATAR_BG[i], marginLeft: i ? -8 : 0 }}>
@@ -48,15 +58,13 @@ export function TripHeader({ trip, tab, openProposals }: { trip: Trip; tab: Tab;
               ))}
               {others.length > 3 && <span className="avatar" style={{ background: 'var(--soft)', marginLeft: -8 }}>+{others.length - 3}</span>}
             </div>
-            {canEdit(trip) && <Link className="btn" to={`/trips/${trip.id}/import`}>Import</Link>}
-            {canEdit(trip) && <button className="btn" onClick={() => setInviting(true)}><LinkIcon /> Invite</button>}
-            <Link to="/trips" className="me-link" title="My Trips">
-              <span className="avatar" aria-hidden="true">{user?.displayName.slice(0, 1).toUpperCase()}</span>
-              <span>{user?.displayName}</span>
-            </Link>
           </div>
+          <Link to="/trips" className="me-link" title="My Trips">
+            <span className="avatar" aria-hidden="true">{user?.displayName.slice(0, 1).toUpperCase()}</span>
+            <span>{user?.displayName}</span>
+          </Link>
         </div>
-        <nav aria-label="Trip sections" className="tabs">
+        <nav ref={tabs} aria-label="Trip sections" className="tabs" onScroll={(e) => fade(e.currentTarget)}>
           {TABS.map(([t, label, path]) => (
             <Link key={t} to={`/trips/${trip.id}${path}`} aria-current={tab === t ? 'page' : undefined} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               {label}
