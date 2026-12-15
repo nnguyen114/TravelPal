@@ -9,7 +9,8 @@ vi.mock('maplibre-gl', () => ({
   NavigationControl: class {},
   LngLatBounds: class { n = 0; extend() { this.n++; return this } isEmpty() { return this.n === 0 } },
   Marker: class {
-    constructor(public o: { element: HTMLElement }) { h.markers.push(this) }
+    o: { element: HTMLElement }
+    constructor(o: { element: HTMLElement }) { this.o = o; h.markers.push(this) }
     setLngLat() { return this }
     addTo() { document.body.append(this.o.element); return this }
     remove() { this.o.element.remove() }
