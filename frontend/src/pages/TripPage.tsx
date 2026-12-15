@@ -11,7 +11,7 @@ import { Empty } from '../art'
 import { AskAiButton, AssistantDrawer } from '../assistant'
 import { PaceSwitch, useOptimize } from '../optimize'
 import { CitiesButton } from '../cities'
-import { bestTime, byDay, canEdit, cityForDay, countdown, dayColor, dayDate, entriesForDay, formatDay, formatDuration, formatRange, freeTime, toInput } from '../trip'
+import { bestTime, byDay, canEdit, cityForDay, countdown, dayColor, dayDate, dayRows, entriesForDay, formatDay, formatDuration, formatRange, freeTime, sideEntries, toInput } from '../trip'
 import { EntryList } from '../entries'
 import { DiscoverSheet, type DiscoverAsk } from '../discover'
 import type { Destination, Entry, ImportResult, Mode, Trip } from '../types'
@@ -120,12 +120,12 @@ function useReorder(trip: Trip) {
   })
 }
 
-function DayCard({ trip, index, stops, entries, active, selectedId, onSelect, onAdd, onEdit, onOptimize, onFindMore }: {
-  trip: Trip; index: number; stops: Destination[]; entries: Entry[]; active: boolean; selectedId: string | null
+function DayCard({ trip, index, stops, entries, prevEntries, active, selectedId, onSelect, onAdd, onEdit, onOptimize, onFindMore }: {
+  trip: Trip; index: number; stops: Destination[]; entries: Entry[]; prevEntries: Entry[]; active: boolean; selectedId: string | null
   onSelect: (id: string) => void; onAdd: () => void; onEdit: (d: Destination) => void; onOptimize: () => void
   onFindMore: (free: string) => void
 }) {
-  const free = stops.length > 0 ? freeTime(stops) : null
+  const free = stops.length > 0 ? freeTime(stops, entries, prevEntries) : null
   const date = dayDate(trip, index)
   const color = dayColor(index)
   const reorder = useReorder(trip)
@@ -161,12 +161,11 @@ function DayCard({ trip, index, stops, entries, active, selectedId, onSelect, on
         </div>
         {stops.length > 0 && <span className="muted" style={{ fontSize: 13, fontWeight: 600 }}>{stops.length} {stops.length === 1 ? 'stop' : 'stops'}</span>}
       </div>
-      <EntryList trip={trip} entries={entries} date={date} />
-      {stops.length > 0 && <ol style={{ listStyle: 'none', margin: '16px 0 0', padding: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {stops.map((s, i) => (
+      <EntryList trip={trip} entries={sideEntries(entries)} date={date} />
+      <EntryList trip={trip} entries={[]} date={date} rows={dayRows(stops, entries)} renderStop={({ stop: s, index: i, outOfOrder }) => (
           <li key={s.id} className="stop" data-selected={s.id === selectedId} data-stop={s.id}>
             <span className="num" style={{ background: color }}>{i + 1}</span>
-            <span style={{ width: 52, flex: 'none', fontSize: 14, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{s.startTime?.slice(0, 5) ?? '—'}</span>
+            <span style={{ width: 52, flex: 'none', fontSize: 14, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{s.startTime?.slice(0, 5) ?? '—'}{outOfOrder && <span className="pill pill-warn" title="This time was set before the stops were reordered" style={{ display: 'block', fontSize: 11 }}>time stale</span>}</span>
             <button className="stop-main" onClick={() => onSelect(s.id)} onDoubleClick={() => onEdit(s)}>
               <span style={{ display: 'block', fontSize: 15, fontWeight: 700 }}>{s.name}</span>
               <span className="muted" style={{ display: 'block', fontSize: 13, marginTop: 2 }}>
@@ -185,9 +184,13 @@ function DayCard({ trip, index, stops, entries, active, selectedId, onSelect, on
               <button className="btn btn-soft" onClick={() => onEdit(s)}>{editable ? 'Edit' : 'Details'}</button>
             </span>
           </li>
-        ))}
-      </ol>}
-      {free && (
+      )} />
+      {free?.kind === 'untimed' && (
+        <div className="free-time">
+          <span><strong>{free.count} {free.count === 1 ? 'place needs' : 'places need'} a time</strong> · free time can't be worked out until each stop has one</span>
+        </div>
+      )}
+      {free?.kind === 'gap' && (
         <div className="free-time">
           <span><strong>Free time</strong> · {free.from} – {free.to}, nothing planned</span>
           <button className="btn-ghost" style={{ border: 0, background: 'none', color: 'var(--accent)', fontWeight: 700, minHeight: 44 }}
@@ -324,7 +327,7 @@ function Itinerary({ trip, destinations, entries, firstDay }: {
           </div>
         )}
         {days.map((stops, i) => (
-          <DayCard key={i} trip={trip} index={i} stops={stops} entries={entriesForDay(entries, i)} active={activeDay === i} selectedId={selectedId}
+          <DayCard key={i} trip={trip} index={i} stops={stops} entries={entriesForDay(entries, i)} prevEntries={i > 0 ? entriesForDay(entries, i - 1) : []} active={activeDay === i} selectedId={selectedId}
             onSelect={(id) => { setSelectedId(id); setActiveDay(i) }} onAdd={() => setAdding(i)} onEdit={setEditing}
             onOptimize={() => optimize.mutate({ mode, scope: 'DAY', dayIndex: i })}
             onFindMore={(free) => setDiscover({ dayIndex: i, context: `Near Day ${i + 1} · free ${free}` })} />
