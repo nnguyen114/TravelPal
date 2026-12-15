@@ -35,13 +35,13 @@ function setup(role: 'OWNER' | 'VIEWER' = 'OWNER', detail = prop()) {
     'GET /api/trips/t1/proposals/counts': () => json(200, { OPEN: 1, MERGED: 1, CLOSED: 0 }),
     'GET /api/trips/t1/proposals/p1': () => json(200, detail),
     'GET /api/trips/t1/proposals/p2': () => json(200, prop({ id: 'p2', title: 'Swap days', status: 'MERGED' })),
-    'POST /api/trips/t1/proposals/p1/impact': () => json(200, prop({
+    'POST /api/trips/t1/proposals/p1/impact': () => json(200, (detail = prop({
       impact: { fits: 'Yes: Tsukiji on Day 3 at 08:00', conflicts: 'None with locks', dayEffect: 'Senso-ji moves to 10:00', basis: 'Estimated…' },
       impactByName: 'Win',
-    })),
-    'POST /api/trips/t1/proposals/p1/comments': (b) => json(201, prop({ comments: [...prop().comments!, { id: 'c2', authorId: 'u1', authorName: 'Win', body: (b as { body: string }).body, createdAt: new Date().toISOString() }] })),
-    'POST /api/trips/t1/proposals/p1/merge': () => json(200, prop({ status: 'MERGED' })),
-    'POST /api/trips/t1/proposals/p1/close': () => json(200, prop({ status: 'CLOSED' })),
+    }))),
+    'POST /api/trips/t1/proposals/p1/comments': (b) => json(201, (detail = prop({ comments: [...prop().comments!, { id: 'c2', authorId: 'u1', authorName: 'Win', body: (b as { body: string }).body, createdAt: new Date().toISOString() }] }))),
+    'POST /api/trips/t1/proposals/p1/merge': () => json(200, (detail = prop({ status: 'MERGED' }))),
+    'POST /api/trips/t1/proposals/p1/close': () => json(200, (detail = prop({ status: 'CLOSED' }))),
     'POST /api/trips/t1/proposals': () => json(201, prop({ id: 'p1' })),
   })
 }
