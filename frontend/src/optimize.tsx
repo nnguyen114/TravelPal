@@ -28,16 +28,16 @@ export function PaceSwitch({ value, onChange, disabled }: { value: Mode; onChang
   )
 }
 
-export type DiffKind = 'new' | 'moved' | 'time' | 'order' | 'unchanged' | 'locked' | 'unscheduled' | 'review'
+export type DiffKind = 'new' | 'moved' | 'time' | 'order' | 'unchanged' | 'locked' | 'unscheduled' | 'review' | 'removed'
 export type Slot = { day: number | null; time: string | null; rank: number | null }
 export type DiffEntry = { id: string; name: string; kind: DiffKind; from: Slot; to: Slot; review: string | null }
-export const CHANGE_KINDS: DiffKind[] = ['new', 'moved', 'time', 'order']
+export const CHANGE_KINDS: DiffKind[] = ['new', 'moved', 'time', 'order', 'removed']
 
 const hm = (t: string | null) => (t ? t.slice(0, 5) : null)
 
 /**
  * Classifies every stop in a plan against what is saved now. Exactly one kind per stop, in the plan's item order:
- * locked (pinned, kept), unscheduled (no day in the plan), review (no day and flagged), new (was unscheduled),
+ * locked (pinned, kept), removed (was on a day, now pushed out), unscheduled (no day in the plan), review (no day and flagged), new (was unscheduled),
  * moved (day changed), time (same day, new time), order (same day and time, new place in the day's order).
  * A stop that is placed and flagged keeps its own kind; `review` carries the reason.
  */
@@ -73,6 +73,7 @@ export function diffPlan(destinations: Destination[], result: PlanResult): DiffE
     const review = reasons.get(it.id) ?? null
     let kind: DiffKind
     if (result.keptLocked.includes(it.id)) kind = 'locked'
+    else if (to.day === null && from.day !== null) kind = 'removed'
     else if (to.day === null) kind = review ? 'review' : 'unscheduled'
     else if (from.day === null) kind = 'new'
     else if (from.day !== to.day) kind = 'moved'

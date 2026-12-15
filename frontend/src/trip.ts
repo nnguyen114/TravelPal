@@ -69,10 +69,14 @@ function entrySpan(e: Entry): Span | null {
   return [start, start + (e.kind === 'LODGING' ? 30 : 60)]
 }
 
-/** The part of the previous day's overnight flights that lands on this day: busy from midnight to arrival. */
-function carriedSpan(prev: Entry[]): Span | null {
-  const f = prev.find((e) => e.kind === 'FLIGHT' && e.details?.arrivesDay === 1 && e.details.arrives)
-  return f ? [0, toMin(f.details.arrives!)] : null
+/** The part of earlier days' overnight flights that lands on this day: whole days in between, then midnight to arrival. */
+function carriedSpans(flights: [Entry, number][]): Span[] {
+  return flights.flatMap(([e, ago]): Span[] => {
+    const n = Number(e.details?.arrivesDay ?? 0)
+    if (e.kind !== 'FLIGHT' || ago > n) return []
+    if (ago < n) return [[0, 24 * 60]]
+    return e.details.arrives ? [[0, toMin(e.details.arrives)]] : []
+  })
 }
 
 export type FreeTime = { kind: 'gap'; from: string; to: string } | { kind: 'untimed'; count: number }
@@ -82,12 +86,16 @@ export type FreeTime = { kind: 'gap'; from: string; to: string } | { kind: 'unti
  * need one. Otherwise the longest stretch of 90+ minutes between 09:00 and 19:00 not covered by a timed stop or
  * entry (including a flight that spans the day); null when there is none.
  */
-export function freeTime(stops: Destination[], entries: Entry[] = [], prevEntries: Entry[] = [], dayStart = 9 * 60, dayEnd = 19 * 60): FreeTime | null {
+export function freeTime(stops: Destination[], entries: Entry[] = [], prevEntries: Entry[] = [], trip?: { entries: Entry[]; dayIndex: number }, dayStart = 9 * 60, dayEnd = 19 * 60): FreeTime | null {
   const untimed = stops.filter((s) => !s.startTime).length
   if (untimed > 0) return { kind: 'untimed', count: untimed }
+  // prevEntries = yesterday's entries (legacy); trip = every entry plus the displayed day, for flights of 2+ days.
+  const flights: [Entry, number][] = trip
+    ? trip.entries.filter((e) => e.dayIndex !== null && e.dayIndex < trip.dayIndex).map((e) => [e, trip.dayIndex - e.dayIndex!])
+    : prevEntries.map((e) => [e, 1])
   const busy = [
     ...stops.map((s): Span => [toMin(s.startTime!), toMin(s.startTime!) + (s.durationMin ?? 60)]),
-    ...entries.map(entrySpan), carriedSpan(prevEntries),
+    ...entries.map(entrySpan), ...carriedSpans(flights),
   ].filter((x): x is Span => x !== null).sort((a, b) => a[0] - b[0])
   let best: Span | null = null
   let t = dayStart

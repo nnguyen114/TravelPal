@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { dest } from './test-utils'
-import { diffPlan } from './optimize'
+import { CHANGE_KINDS, diffPlan } from './optimize'
 import type { PlanResult } from './types'
 
 it('classifies every kind of stop', () => {
@@ -29,4 +29,14 @@ it('classifies every kind of stop', () => {
   const e = diffPlan(destinations, result)
   expect(e.find((x) => x.id === 'moved')).toMatchObject({ from: { day: 2, time: '11:00' }, to: { day: 1, time: '10:00' } })
   expect(e.find((x) => x.id === 'revPlaced')?.review).toBe('Runs late')
+})
+
+it('classifies a scheduled stop pushed out of the plan as removed, a change', () => {
+  const result: PlanResult = {
+    items: [{ id: 'a', dayIndex: null, position: null, startTime: null }], moved: [], added: [], unscheduled: ['a'], keptLocked: [],
+    needsReview: [], scheduled: 0, total: 1, explanation: '', notes: [],
+  }
+  const [e] = diffPlan([dest('a', 1, 0, { startTime: '10:00:00' })], result)
+  expect(e).toMatchObject({ kind: 'removed', from: { day: 1, time: '10:00' }, to: { day: null } })
+  expect(CHANGE_KINDS).toContain('removed')
 })
