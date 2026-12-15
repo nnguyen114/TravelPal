@@ -111,7 +111,7 @@ public class OptimizeService {
 
     /**
      * Results are idempotent: duplicates or late answers for settled previews are ignored. A result racing a discard
-     * or expiry loses on the preview's version and rolls back with its hints; SQS then redelivers it, and it's ignored.
+     * or expiry loses on the preview's version and rolls back; SQS then redelivers it, and it's ignored.
      */
     @EventListener
     @Transactional
@@ -121,9 +121,6 @@ public class OptimizeService {
         previews.findById(id).filter(p -> p.getStatus() == OptimizationPreview.Status.PENDING).ifPresent(p -> {
             if ("READY".equals(node.path("status").asString())) {
                 p.complete(OptimizationPreview.Status.READY, json.writeValueAsString(node.path("result")), null);
-                destinations.suggestHints(p.getTripId(), node.path("result").path("hints").valueStream().map(h -> new DestinationService.Hint(
-                    UUID.fromString(h.path("id").asString()), time(h.path("visitAfter")), time(h.path("visitBefore")),
-                    h.path("dayTrip").asBoolean())).toList());
             } else {
                 p.complete(OptimizationPreview.Status.FAILED, null, node.path("error").asString("The optimizer failed."));
             }
@@ -175,8 +172,11 @@ public class OptimizeService {
             i.path("dayIndex").isNull() ? null : i.path("dayIndex").asInt(),
             i.path("position").isNull() ? null : i.path("position").asInt(),
             time(i.path("startTime")))).toList();
+        List<DestinationService.Hint> hints = result.path("hints").valueStream().map(h -> new DestinationService.Hint(
+            UUID.fromString(h.path("id").asString()), time(h.path("visitAfter")), time(h.path("visitBefore")),
+            h.path("dayTrip").asBoolean())).toList();
         String mode = json.readTree(p.getRequest()).path("mode").asString().toLowerCase();
-        destinations.applyPlan(userId, tripId, items, "applied the optimizer (%s pace): %d of %d places scheduled"
+        destinations.applyPlan(userId, tripId, items, hints, "applied the optimizer (%s pace): %d of %d places scheduled"
             .formatted(mode, result.path("scheduled").asInt(), result.path("total").asInt()));
         p.setStatus(OptimizationPreview.Status.APPLIED);
     }

@@ -146,9 +146,9 @@ class DestinationApiTest extends IntegrationTest {
         mvc.perform(auth(get(base + "/destinations"), who)).andExpect(jsonPath("$[0].flexibility").value("SAME_DAY"));
         UUID trip = UUID.fromString(base.substring("/api/trips/".length()));
         UUID dest = UUID.fromString(id);
-        service.applyPlan(who.userId(), trip, List.of(new DestinationService.PlanItem(dest, 0, 0, LocalTime.of(9, 0))), "moved");
+        service.applyPlan(who.userId(), trip, List.of(new DestinationService.PlanItem(dest, 0, 0, LocalTime.of(9, 0))), List.of(), "moved");
         mvc.perform(auth(get(base + "/destinations"), who)).andExpect(jsonPath("$[0].dayIndex").value(1));
-        service.applyPlan(who.userId(), trip, List.of(new DestinationService.PlanItem(dest, 1, 0, LocalTime.of(11, 0))), "retimed");
+        service.applyPlan(who.userId(), trip, List.of(new DestinationService.PlanItem(dest, 1, 0, LocalTime.of(11, 0))), List.of(), "retimed");
         mvc.perform(auth(get(base + "/destinations"), who)).andExpect(jsonPath("$[0].startTime").value("11:00:00"));
     }
 

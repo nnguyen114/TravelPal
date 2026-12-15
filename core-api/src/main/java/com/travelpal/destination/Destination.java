@@ -77,6 +77,17 @@ public class Destination {
         return changed;
     }
 
+    void suggestHints(LocalTime after, LocalTime before, boolean dayTrip) {
+        restoreHints(after, before, dayTrip, "AI");
+    }
+
+    void restoreHints(LocalTime after, LocalTime before, boolean dayTrip, String source) {
+        this.visitAfter = after;
+        this.visitBefore = before;
+        this.dayTrip = dayTrip;
+        this.hintsSource = source;
+    }
+
     void scheduleAt(Integer dayIndex, Integer position, LocalTime startTime) {
         schedule(dayIndex, position);
         this.startTime = startTime;

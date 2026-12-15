@@ -10,6 +10,7 @@ import com.travelpal.trip.TripService;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -197,9 +198,13 @@ public class DestinationService {
 
     public record PlanItem(UUID id, Integer dayIndex, Integer position, LocalTime startTime) {}
 
-    record Placement(UUID id, Integer dayIndex, Integer position, LocalTime startTime, long version) {
+    /** Hints are null in events recorded before plans carried them; undo then leaves hints alone. */
+    record HintState(LocalTime visitAfter, LocalTime visitBefore, boolean dayTrip, String source) {}
+
+    record Placement(UUID id, Integer dayIndex, Integer position, LocalTime startTime, long version, HintState hints) {
         static Placement of(Destination d) {
-            return new Placement(d.getId(), d.getDayIndex(), d.getPosition(), d.getStartTime(), d.getVersion());
+            return new Placement(d.getId(), d.getDayIndex(), d.getPosition(), d.getStartTime(), d.getVersion(),
+                new HintState(d.getVisitAfter(), d.getVisitBefore(), d.isDayTrip(), d.getHintsSource()));
         }
     }
 
@@ -207,12 +212,12 @@ public class DestinationService {
 
     /** Applies a reviewed optimizer plan. Locked and fixed plans are never touched, whatever the plan says. */
     @Transactional
-    public void applyPlan(UUID userId, UUID tripId, List<PlanItem> items, String summary) {
+    public void applyPlan(UUID userId, UUID tripId, List<PlanItem> items, List<Hint> hints, String summary) {
         access.require(tripId, userId, TripRole.EDITOR);
         Map<UUID, Destination> all = repo.findByTrip(tripId).stream().collect(Collectors.toMap(Destination::getId, Function.identity()));
         int days = trips.dayCount(tripId);
-        List<Placement> before = new ArrayList<>();
-        List<Destination> changed = new ArrayList<>();
+        Map<UUID, Placement> before = new LinkedHashMap<>();
+        Map<UUID, Destination> changed = new LinkedHashMap<>();
         for (PlanItem i : items) {
             Destination d = all.get(i.id());
             if (d == null || (i.dayIndex() != null && (i.dayIndex() < 0 || i.dayIndex() >= days))) {
@@ -231,13 +236,22 @@ public class DestinationService {
                 && Objects.equals(d.getStartTime(), i.startTime())) {
                 continue;
             }
-            before.add(Placement.of(d));
+            before.putIfAbsent(d.getId(), Placement.of(d));
             d.scheduleAt(i.dayIndex(), i.dayIndex() == null ? null : i.position(), i.startTime());
-            changed.add(d);
+            changed.put(d.getId(), d);
+        }
+        // AI hints land only now, only on places nobody has tagged, so Discard and stale previews never touch them.
+        for (Hint h : hints) {
+            Destination d = all.get(h.id());
+            if (d != null && d.getHintsSource() == null) {
+                before.putIfAbsent(d.getId(), Placement.of(d));
+                d.suggestHints(h.visitAfter(), h.visitBefore(), h.dayTrip());
+                changed.put(d.getId(), d);
+            }
         }
         repo.flush();
-        history.record(tripId, userId, "PLAN_APPLIED", summary, new PlanState(before),
-            new PlanState(changed.stream().map(Placement::of).toList()));
+        history.record(tripId, userId, "PLAN_APPLIED", summary, new PlanState(new ArrayList<>(before.values())),
+            new PlanState(changed.values().stream().map(Placement::of).toList()));
     }
 
     /** Reverses one logged change, refusing if the item changed again since (so nobody's later edit is lost). */
@@ -279,7 +293,11 @@ public class DestinationService {
                     throw new ResponseStatusException(HttpStatus.CONFLICT, "The trip's dates changed since; undo would use days that are gone");
                 }
                 for (Placement p : before) {
-                    now.get(p.id()).scheduleAt(p.dayIndex(), p.position(), p.startTime());
+                    Destination d = now.get(p.id());
+                    d.scheduleAt(p.dayIndex(), p.position(), p.startTime());
+                    if (p.hints() != null) {
+                        d.restoreHints(p.hints().visitAfter(), p.hints().visitBefore(), p.hints().dayTrip(), p.hints().source());
+                    }
                 }
             }
             case "IMPORT_APPLIED" -> {
@@ -354,12 +372,6 @@ public class DestinationService {
         }
         d.details(in.name(), in.address(), in.lat(), in.lng(), in.notes(), in.durationMin(), in.startTime(), in.locked(), in.flexibility());
         d.hints(in.visitAfter(), in.visitBefore(), in.dayTrip());
-    }
-
-    /** Stores the optimizer's suggestions; never overwrites what a traveler set. */
-    @Transactional
-    public void suggestHints(UUID tripId, List<Hint> hints) {
-        hints.forEach(h -> repo.suggestHints(tripId, h.id(), h.visitAfter(), h.visitBefore(), h.dayTrip()));
     }
 
     private static String describeUpdate(Snapshot before, Destination d) {
