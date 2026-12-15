@@ -41,6 +41,7 @@ class Stop:
     start: int | None  # minutes after midnight
     pinned: bool  # locked or FIXED: never moves
     movable: bool = False
+    hold: bool = False  # in scope but unplaceable (no coordinates): keeps its exact day, order and time
     after: int | None = None  # earliest sensible start, e.g. 19:00 for a bar district
     before: int | None = None  # latest sensible end, e.g. 11:00 for a morning market
     day_trip: bool = False
@@ -188,17 +189,19 @@ def optimize(job: dict, constraints: Constraints | None = None) -> dict:
             stops[-1].duration = DAY_TRIP_MINUTES
     before = {s.id: (s.day, s.position, s.start) for s in stops}
 
+    needs_review = []
     for s in stops:
         in_scope = (scope == "TRIP" or (scope == "DAY" and s.day == job.get("dayIndex"))
                     or (scope == "SELECTION" and s.id in selected))
+        if in_scope and not s.pinned and not s.located:  # whatever its flexibility or scope: never placed by distance
+            s.hold = True
+            needs_review.append({"id": s.id, "reason": "No map location yet, so it can't be placed by distance"})
         # Outside a day run, a same-day stop stays with its day's fixed stops: ordered and timed there, never moved.
         s.movable = in_scope and not s.pinned and not (s.same_day and scope != "DAY")
 
-    needs_review = []
     for s in stops:
-        if s.movable and not s.located and scope != "DAY":
+        if s.hold:
             s.movable = False
-            needs_review.append({"id": s.id, "reason": "No map location yet, so it can't be placed by distance"})
 
     # 1. Which days each movable stop may go on (respecting city/day allocation).
     cities = day_cities(job)
@@ -303,11 +306,66 @@ def optimize(job: dict, constraints: Constraints | None = None) -> dict:
     for d in range(n_days):
         day_stops = plan[d]
         touched = scope != "DAY" or d == job.get("dayIndex")
-        if not touched and not any(s.movable for s in day_stops):
+        if (not touched or scope == "SELECTION") and not any(s.movable for s in day_stops):
             for s in day_stops:
                 result[s.id] = before[s.id]
             continue
         anchors = sorted([s for s in day_stops if s.pinned and s.start is not None], key=lambda s: s.start)
+
+        def held(s: Stop) -> bool:
+            return s.hold or (s.pinned and s.start is not None) or (scope == "SELECTION" and not s.movable)
+
+        use_fixed = scope == "SELECTION" or any(s.hold for s in day_stops)
+        timed_fixed = sorted([s for s in day_stops if held(s) and s.start is not None], key=lambda s: s.start) if use_fixed else anchors
+        for a, b in pairwise(timed_fixed):
+            if a.start + a.duration > b.start:
+                needs_review.append({"id": b.id, "reason": f"Overlaps {a.name} ({fmt(a.start)}-{fmt(a.start + a.duration)}) at {fmt(b.start)}"})
+        if use_fixed:
+            # Out-of-selection stops are immutable: same day, order and start time. A timed one holds its time; an untimed
+            # one keeps its place in the order and occupies its duration after the previous stop, but gets no time.
+            # Selected stops are only inserted into the gaps (travel estimate included) before a timed fixed stop or at the end.
+            # The same holds for stops without a map location, in any scope. Other non-movable stops (same-day) are
+            # re-sequenced around them like the movable ones.
+            fixed = sorted((s for s in day_stops if held(s)), key=lambda s: (s.position is None, s.position or 0))
+            queue = sorted(best_order([s for s in day_stops if not held(s)]), key=lambda s: s.bucket)
+            t, prev, seq = day_start + (60 if d in c.slower_days else 0), None, []
+
+            def window_end(s: Stop) -> int:
+                if s.before is not None:
+                    return s.before
+                return max(day_end, 24 * 60) if s.after is not None and s.after >= EVENING else day_end
+
+            for i, f in enumerate(fixed + [None]):
+                # Gaps open only before a timed fixed stop (or the end of the day): an untimed one keeps its place first.
+                deadline = f.start if f is not None else None
+                while f is None or f.start is not None:
+                    fit = None
+                    for s in queue:
+                        st = max(t + travel(prev, s), s.after or 0)
+                        end = st + s.duration
+                        if end <= window_end(s) and (deadline is None or end + travel(s, f or s) <= deadline):
+                            fit = (s, st)
+                            break
+                    if fit is None:
+                        break
+                    queue.remove(fit[0])
+                    seq.append(fit)
+                    t, prev = fit[1] + fit[0].duration, fit[0]
+                if f is not None:
+                    st = f.start if f.start is not None else None
+                    seq.append((f, st))
+                    t, prev = max(t, (st if st is not None else t + travel(prev, f)) + f.duration), f
+            for s in queue:  # no room: a movable stop is dropped (not in a day run), anything else stays and is flagged
+                if s.movable and scope != "DAY":
+                    overflow.add(s.id)
+                    continue
+                st = max(t + travel(prev, s), s.after or 0)
+                needs_review.append({"id": s.id, "reason": f"Runs past {fmt(min(window_end(s), 24 * 60 - 1))} at this pace"})
+                seq.append((s, st))
+                t, prev = st + s.duration, s
+            for pos, (s, st) in enumerate(seq):
+                result[s.id] = (d, pos, st)
+            continue
         # Route order, then morning-only places first and evening places last (stable, so routing holds within each).
         loose = sorted(best_order([s for s in day_stops if not (s.pinned and s.start is not None)]), key=lambda s: s.bucket)
         start = day_start + (60 if d in c.slower_days else 0)
