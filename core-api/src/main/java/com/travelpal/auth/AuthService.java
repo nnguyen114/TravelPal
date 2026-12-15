@@ -81,6 +81,7 @@ public class AuthService {
         if (t.getExpiresAt().isBefore(Instant.now())) {
             throw unauthorized();
         }
+        tokens.lockFamily(t.getFamilyId());
         if (tokens.claim(t.getId()) == 0) {
             endSession(t.getFamilyId());
             throw unauthorized();
@@ -105,7 +106,7 @@ public class AuthService {
         if (!passwordMatches(user.getEmail(), user, password)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Password is incorrect");
         }
-        tokens.activeFamilies(userId).forEach(this::endSession);
+        tokens.activeFamilies(userId).stream().sorted().forEach(this::endSession); // sorted: same lock order everywhere
         trips.releaseAll(userId);
         users.delete(user);
     }
@@ -118,6 +119,7 @@ public class AuthService {
     }
 
     private void endSession(UUID familyId) {
+        tokens.lockFamily(familyId); // re-entrant if refresh already holds it
         tokens.revokeFamily(familyId);
         sessions.end(familyId);
     }
