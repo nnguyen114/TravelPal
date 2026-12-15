@@ -135,8 +135,7 @@ class OptimizeApiTest extends IntegrationTest {
             .andExpect(jsonPath("$[?(@.name=='Idea')].dayIndex").value(org.hamcrest.Matchers.contains(org.hamcrest.Matchers.nullValue())));
     }
 
-    @Test
-    void aiTimingHintsAreSavedOnUntaggedPlacesOnly() throws Exception {
+    String readyWithHints() throws Exception {
         mvc.perform(json(put(base + "/destinations/" + b), who,
             "{\"name\":\"Idea\",\"lat\":35.66,\"lng\":139.70,\"visitAfter\":\"15:00\",\"version\":0}"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.hintsSource").value("USER"));
@@ -148,12 +147,48 @@ class OptimizeApiTest extends IntegrationTest {
               {"id":"%s","visitAfter":"20:00","visitBefore":null,"dayTrip":false},
               {"id":"%s","visitAfter":"21:00","visitBefore":null,"dayTrip":true}]}}""".formatted(id, a, b));
         awaitStatus(id, "READY");
+        return id;
+    }
+
+    void assertSensoUntouched() throws Exception {
+        mvc.perform(auth(get(base + "/destinations"), who))
+            .andExpect(jsonPath("$[?(@.name=='Senso-ji')].visitAfter").value(org.hamcrest.Matchers.contains(org.hamcrest.Matchers.nullValue())))
+            .andExpect(jsonPath("$[?(@.name=='Senso-ji')].hintsSource").value(org.hamcrest.Matchers.contains(org.hamcrest.Matchers.nullValue())))
+            .andExpect(jsonPath("$[?(@.name=='Senso-ji')].version").value(0));
+    }
+
+    @Test
+    void aReadyPreviewAndItsDiscardNeverTouchDestinations() throws Exception {
+        String id = readyWithHints();
+        assertSensoUntouched();
+        mvc.perform(auth(post(base + "/previews/" + id + "/discard"), who)).andExpect(status().isNoContent());
+        assertSensoUntouched();
+    }
+
+    @Test
+    void aStaleApplyLeavesHintsUnsaved() throws Exception {
+        String id = readyWithHints();
+        add("{\"name\":\"Someone else's edit\"}");
+        mvc.perform(auth(post(base + "/previews/" + id + "/apply"), who)).andExpect(status().isConflict());
+        assertSensoUntouched();
+    }
+
+    @Test
+    void applySavesAiHintsOnUntaggedPlacesOnlyAndUndoRestoresThem() throws Exception {
+        String id = readyWithHints();
+        mvc.perform(auth(post(base + "/previews/" + id + "/apply"), who)).andExpect(status().isNoContent());
         mvc.perform(auth(get(base + "/destinations"), who))
             .andExpect(jsonPath("$[?(@.name=='Senso-ji')].visitAfter").value("20:00:00"))
             .andExpect(jsonPath("$[?(@.name=='Senso-ji')].hintsSource").value("AI"))
-            .andExpect(jsonPath("$[?(@.name=='Senso-ji')].version").value(0))       // editors' versions untouched
+            .andExpect(jsonPath("$[?(@.name=='Senso-ji')].version").value(1))         // a normal update: version bumped
             .andExpect(jsonPath("$[?(@.name=='Idea')].visitAfter").value("15:00:00"))  // the traveler's choice wins
             .andExpect(jsonPath("$[?(@.name=='Idea')].dayTrip").value(false));
+        String ev = read(mvc.perform(auth(get(base + "/events?limit=1"), who)).andReturn(), "$[0].id");
+        mvc.perform(auth(post(base + "/events/" + ev + "/undo"), who)).andExpect(status().isNoContent());
+        mvc.perform(auth(get(base + "/destinations"), who))
+            .andExpect(jsonPath("$[?(@.name=='Senso-ji')].visitAfter").value(org.hamcrest.Matchers.contains(org.hamcrest.Matchers.nullValue())))
+            .andExpect(jsonPath("$[?(@.name=='Senso-ji')].hintsSource").value(org.hamcrest.Matchers.contains(org.hamcrest.Matchers.nullValue())))
+            .andExpect(jsonPath("$[?(@.name=='Idea')].visitAfter").value("15:00:00"));
     }
 
     @Test
