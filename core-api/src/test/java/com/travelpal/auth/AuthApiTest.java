@@ -164,6 +164,38 @@ class AuthApiTest extends IntegrationTest {
     }
 
     @Test
+    void replayOrLogoutRacingARotationLeavesNoLiveToken() throws Exception {
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            for (int i = 0; i < 20; i++) {
+                Login who = register();
+                String t0 = who.refreshCookie();
+                String t1 = mvc.perform(post("/api/auth/refresh").with(csrf()).cookie(new Cookie(COOKIE, t0))).andReturn()
+                    .getResponse().getCookie(COOKIE).getValue();
+                boolean logout = i % 2 == 0;
+                var go = new java.util.concurrent.CountDownLatch(1);
+                var rotate = pool.submit(() -> {
+                    go.await();
+                    return mvc.perform(post("/api/auth/refresh").with(csrf()).cookie(new Cookie(COOKIE, t1))).andReturn();
+                });
+                var kill = pool.submit(() -> {
+                    go.await();
+                    return mvc.perform(post(logout ? "/api/auth/logout" : "/api/auth/refresh").with(csrf()).cookie(new Cookie(COOKIE, t0))).andReturn();
+                });
+                go.countDown();
+                MvcResult a = rotate.get();
+                kill.get();
+                if (a.getResponse().getStatus() == 200) {
+                    mvc.perform(post("/api/auth/refresh").with(csrf()).cookie(new Cookie(COOKIE, a.getResponse().getCookie(COOKIE).getValue())))
+                        .andExpect(status().isUnauthorized());
+                }
+            }
+        } finally {
+            pool.shutdown();
+        }
+    }
+
+    @Test
     void deleteAccountNeedsPasswordThenRemovesEverything() throws Exception {
         Login who = register();
         String wrong = "{\"password\":\"not-my-password\"}";
