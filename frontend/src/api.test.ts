@@ -72,6 +72,18 @@ describe('api client', () => {
     document.cookie = 'XSRF-TOKEN=test-xsrf'
   })
 
+  it.each([['logout', endSession], ['refresh', refreshSession]])('%s refetches a stale CSRF cookie on 403 and retries once', async (name, call) => {
+    const fetch = vi.fn(async (url: string, _init?: RequestInit) => {
+      if (url === '/api/auth/csrf') document.cookie = 'XSRF-TOKEN=fresh-token'
+      return url === `/api/auth/${name}` && fetch.mock.calls.length === 1 ? json(403) : json(200, session('t'))
+    })
+    vi.stubGlobal('fetch', fetch)
+    await call()
+    expect(fetch.mock.calls.map((c) => c[0])).toEqual([`/api/auth/${name}`, '/api/auth/csrf', `/api/auth/${name}`])
+    expect(new Headers(fetch.mock.calls[2][1]?.headers).get('X-XSRF-TOKEN')).toBe('fresh-token')
+    document.cookie = 'XSRF-TOKEN=test-xsrf'
+  })
+
   it('logout calls the server', async () => {
     const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
     vi.stubGlobal('fetch', fetch)

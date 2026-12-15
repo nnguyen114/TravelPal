@@ -35,15 +35,21 @@ const readXsrf = () => document.cookie.split('; ').find((c) => c.startsWith('XSR
  * The two calls that act on the session cookie alone (refresh, logout) must echo the CSRF token, which only this
  * site can read from its XSRF-TOKEN cookie. The first time, ask the server to set that cookie.
  */
-async function csrfHeader(): Promise<Record<string, string>> {
-  if (!readXsrf()) await fetch('/api/auth/csrf', { credentials: 'same-origin' }).catch(() => undefined)
+async function csrfHeader(refetch = false): Promise<Record<string, string>> {
+  if (refetch || !readXsrf()) await fetch('/api/auth/csrf', { credentials: 'same-origin' }).catch(() => undefined)
   const token = readXsrf()
   return token ? { 'X-XSRF-TOKEN': decodeURIComponent(token) } : {}
 }
 
+/** POSTs a cookie-only call; a 403 means a stale CSRF cookie, so fetch a fresh one and retry once. */
+async function postWithCsrf(path: string): Promise<Response> {
+  const res = await send(path, { method: 'POST', headers: await csrfHeader() }, false)
+  return res.status === 403 ? send(path, { method: 'POST', headers: await csrfHeader(true) }, false) : res
+}
+
 /** Trades the HttpOnly refresh cookie for a new access token. Concurrent callers share one request. */
 export function refreshSession(): Promise<Session | null> {
-  refreshing ??= csrfHeader().then((headers) => send('/api/auth/refresh', { method: 'POST', headers }, false))
+  refreshing ??= postWithCsrf('/api/auth/refresh')
     .then(async (res) => {
       if (!res.ok) {
         accessToken = null
@@ -76,7 +82,7 @@ export async function startSession(path: '/api/auth/login' | '/api/auth/register
 /** Forgets the access token even if the server can't be reached; the server ends the session when it can. */
 export async function endSession(): Promise<void> {
   try {
-    await send('/api/auth/logout', { method: 'POST', headers: await csrfHeader() }, false)
+    await postWithCsrf('/api/auth/logout')
   } finally {
     accessToken = null
   }

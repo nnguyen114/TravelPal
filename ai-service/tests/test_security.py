@@ -90,5 +90,20 @@ def test_unreadable_pinned_key_fails_startup(monkeypatch):
     assert "not a key" not in str(e.value)
 
 
+def test_pinned_key_must_be_p256(monkeypatch):
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec, rsa
+
+    from app.security import check_configured_key
+    pem = lambda k: k.public_key().public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode()
+    for bad in (rsa.generate_private_key(65537, 2048), ec.generate_private_key(ec.SECP384R1())):
+        monkeypatch.setenv("INTERNAL_JWT_PUBLIC_KEY", pem(bad))
+        with pytest.raises(RuntimeError, match="P-256"):
+            check_configured_key()
+    monkeypatch.setenv("INTERNAL_JWT_PUBLIC_KEY", pem(ec.generate_private_key(ec.SECP256R1())))
+    check_configured_key()
+
+
 def test_api_description_is_not_published():
     assert client.get("/openapi.json").status_code == 404
