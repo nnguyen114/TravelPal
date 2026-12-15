@@ -46,6 +46,10 @@ public class OptimizeQueue {
         this.events = events;
         this.ai = ai;
         this.json = json;
+        if (props.direct()) {
+            this.sqs = null; // no queue service in http mode
+            return;
+        }
         var builder = SqsClient.builder().region(Region.of(props.region()));
         if (props.sqsEndpoint() != null && !props.sqsEndpoint().isBlank()) {
             // LocalStack: any static credentials work.
