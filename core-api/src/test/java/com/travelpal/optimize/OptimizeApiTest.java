@@ -259,7 +259,7 @@ class OptimizeApiTest extends IntegrationTest {
         String ev = read(mvc.perform(auth(get(base + "/events?limit=1"), who)).andReturn(), "$[0].id");
         mvc.perform(auth(get(base + "/destinations"), who)).andExpect(jsonPath("$[?(@.name=='Dinner')].dayIndex").value(1));
         // a reorder after the plan makes undoing the plan refuse rather than overwrite it
-        mvc.perform(json(put(base + "/days/1/order"), who, "{\"ids\":[\"%s\",\"%s\"]}".formatted(locked, a))).andExpect(status().isOk());
+        mvc.perform(json(put(base + "/days/1/order"), who, "{\"ids\":[\"%s\",\"%s\"],\"expected\":[\"%s\",\"%s\"]}".formatted(locked, a, locked, a))).andExpect(status().isOk());
         mvc.perform(auth(post(base + "/events/" + ev + "/undo"), who)).andExpect(status().isConflict());
     }
 }

@@ -38,7 +38,7 @@ public class DestinationController {
                 visitAfter, visitBefore, dayTrip);
         }
     }
-    public record ReorderRequest(@NotNull @Size(max = 200) List<UUID> ids) {}
+    public record ReorderRequest(@NotNull @Size(max = 200) List<UUID> ids, @NotNull @Size(max = 200) List<UUID> expected) {}
     public record DestinationDto(UUID id, String name, String address, Double lat, Double lng, String providerId, String notes,
                                  Integer durationMin, Integer dayIndex, Integer position, LocalTime startTime, boolean locked,
                                  Flexibility flexibility, long version, LocalTime visitAfter, LocalTime visitBefore, boolean dayTrip,
@@ -89,6 +89,6 @@ public class DestinationController {
     @PutMapping("/days/{dayIndex}/order")
     List<DestinationDto> reorder(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID tripId, @PathVariable int dayIndex,
                                  @Valid @RequestBody ReorderRequest req) {
-        return service.reorder(Auth.userId(jwt), tripId, dayIndex, req.ids()).stream().map(DestinationDto::of).toList();
+        return service.reorder(Auth.userId(jwt), tripId, dayIndex, req.ids(), req.expected()).stream().map(DestinationDto::of).toList();
     }
 }

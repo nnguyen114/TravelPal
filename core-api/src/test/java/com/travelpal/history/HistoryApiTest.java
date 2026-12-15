@@ -127,14 +127,14 @@ class HistoryApiTest extends IntegrationTest {
         String a = add("A", "0");
         String b = add("B", "0");
         String c = add("C", "0");
-        mvc.perform(json(put(base + "/days/0/order"), who, "{\"ids\":[\"%s\",\"%s\",\"%s\"]}".formatted(c, b, a))).andExpect(status().isOk());
+        mvc.perform(json(put(base + "/days/0/order"), who, "{\"ids\":[\"%s\",\"%s\",\"%s\"],\"expected\":[\"%s\",\"%s\",\"%s\"]}".formatted(c, b, a, a, b, c))).andExpect(status().isOk());
         long first = latestEvent();
         undo(first, 204);
         mvc.perform(auth(get(base + "/destinations"), who)).andExpect(jsonPath("$[0].name").value("A"));
 
-        mvc.perform(json(put(base + "/days/0/order"), who, "{\"ids\":[\"%s\",\"%s\",\"%s\"]}".formatted(b, a, c)));
+        mvc.perform(json(put(base + "/days/0/order"), who, "{\"ids\":[\"%s\",\"%s\",\"%s\"],\"expected\":[\"%s\",\"%s\",\"%s\"]}".formatted(b, a, c, a, b, c)));
         long second = latestEvent();
-        mvc.perform(json(put(base + "/days/0/order"), who, "{\"ids\":[\"%s\",\"%s\",\"%s\"]}".formatted(c, a, b)));
+        mvc.perform(json(put(base + "/days/0/order"), who, "{\"ids\":[\"%s\",\"%s\",\"%s\"],\"expected\":[\"%s\",\"%s\",\"%s\"]}".formatted(c, a, b, b, a, c)));
         undo(second, 409);
     }
 

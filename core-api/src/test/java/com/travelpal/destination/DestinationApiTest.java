@@ -105,10 +105,22 @@ class DestinationApiTest extends IntegrationTest {
         String a = add("A", "0");
         String b = add("B", "0");
         String c = add("C", "1");
-        mvc.perform(json(put(base + "/days/0/order"), who, "{\"ids\":[\"%s\",\"%s\"]}".formatted(b, a)))
+        mvc.perform(json(put(base + "/days/0/order"), who, "{\"ids\":[\"%s\",\"%s\"],\"expected\":[\"%s\",\"%s\"]}".formatted(b, a, a, b)))
             .andExpect(status().isOk()).andExpect(jsonPath("$[0].name").value("B")).andExpect(jsonPath("$[1].position").value(1));
-        mvc.perform(json(put(base + "/days/0/order"), who, "{\"ids\":[\"%s\",\"%s\"]}".formatted(b, c))).andExpect(status().isConflict());
-        mvc.perform(json(put(base + "/days/0/order"), who, "{\"ids\":[\"%s\"]}".formatted(b))).andExpect(status().isConflict());
+        mvc.perform(json(put(base + "/days/0/order"), who, "{\"ids\":[\"%s\",\"%s\"],\"expected\":[\"%s\",\"%s\"]}".formatted(b, c, b, a))).andExpect(status().isConflict());
+        mvc.perform(json(put(base + "/days/0/order"), who, "{\"ids\":[\"%s\"],\"expected\":[\"%s\",\"%s\"]}".formatted(b, b, a))).andExpect(status().isConflict());
+    }
+
+    @Test
+    void reorderWithStaleExpectedOrderIsRejected() throws Exception {
+        String a = add("A", "0");
+        String b = add("B", "0");
+        String stale = "{\"ids\":[\"%s\",\"%s\"],\"expected\":[\"%s\",\"%s\"]}";
+        mvc.perform(json(put(base + "/days/0/order"), who, stale.formatted(b, a, a, b))).andExpect(status().isOk());
+        // a second client still believes the order is a, b
+        mvc.perform(json(put(base + "/days/0/order"), who, stale.formatted(b, a, a, b))).andExpect(status().isConflict());
+        mvc.perform(auth(get(base + "/destinations"), who)).andExpect(jsonPath("$[0].name").value("B"));
+        mvc.perform(json(put(base + "/days/0/order"), who, "{\"ids\":[\"%s\",\"%s\"]}".formatted(a, b))).andExpect(status().isBadRequest());
     }
 
     @Test

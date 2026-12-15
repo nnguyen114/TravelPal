@@ -176,11 +176,14 @@ public class DestinationService {
         history.record(tripId, userId, "DESTINATION_REMOVED", "removed " + d.getName(), Snapshot.of(d), null);
     }
 
-    /** Sets the visit order of one day; ids must be exactly the stops currently on that day. */
+    /** Sets the visit order of one day; ids must be exactly the stops on that day, and expected the order the caller saw. */
     @Transactional
-    public List<Destination> reorder(UUID userId, UUID tripId, int dayIndex, List<UUID> ids) {
-        access.require(tripId, userId, TripRole.EDITOR);
+    public List<Destination> reorder(UUID userId, UUID tripId, int dayIndex, List<UUID> ids, List<UUID> expected) {
+        access.require(tripId, userId, TripRole.EDITOR); // locks the trip row, so the compare below is atomic
         List<UUID> before = order(tripId, dayIndex);
+        if (!before.equals(expected)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Someone else reordered this day");
+        }
         List<Destination> result = setOrder(tripId, dayIndex, ids);
         history.record(tripId, userId, "DAY_REORDERED", "reordered Day " + (dayIndex + 1), new DayOrder(dayIndex, before), new DayOrder(dayIndex, ids));
         return result;
