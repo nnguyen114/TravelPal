@@ -1,88 +1,24 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { flushSync } from 'react-dom'
 import { Link, useLocation, useParams } from 'react-router'
-import { ApiError, api } from '../api'
-import { useAuth } from '../auth'
-import { AddDestinationDialog, EditDestinationDialog, InviteDialog } from '../dialogs'
-import { LinkIcon, LockIcon, Logo, PlusIcon, SparkleIcon } from '../icons'
-import { useTripLive } from '../live'
-import { Empty } from '../art'
+import { api } from '../api'
 import { AskAiButton, AssistantDrawer } from '../assistant'
 import { PaceSwitch, useOptimize } from '../optimize'
-import { CitiesButton } from '../cities'
-import { bestTime, byDay, canEdit, cityForDay, countdown, dayColor, dayDate, dayRows, entriesForDay, formatDay, formatDuration, formatRange, freeTime, sideEntries, toInput } from '../trip'
+import { PlusIcon, SparkleIcon } from '../icons'
+import { byDay, canEdit, cityForDay, dayColor, dayDate, entriesForDay, formatDay } from '../trip'
 import { EntryList } from '../entries'
+import { AddDestinationDialog, EditDestinationDialog } from '../dialogs'
 import { DiscoverSheet, type DiscoverAsk } from '../discover'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { Destination, Entry, ImportResult, Mode, Trip } from '../types'
-import { SuggestionsTab, useProposalCounts } from './Suggestions'
+import { SuggestionsTab } from './Suggestions'
 import { ActivityTab, MembersTab } from './CollabTabs'
-
-type Tab = 'main' | 'destinations' | 'suggestions' | 'members' | 'activity'
-const TABS: [Tab, string, string][] = [['main', 'Main Trip', ''], ['destinations', 'Destinations', '/destinations'],
-  ['suggestions', 'Suggestions', '/suggestions'], ['members', 'Members', '/members'], ['activity', 'Activity', '/activity']]
+import { TripHeader, type Tab } from './TripHeader'
+import { DayCard } from './DayCard'
+import { DestinationsTab } from './DestinationsTab'
+import { useTripQueries } from './TripQueries'
 
 const TripMap = lazy(() => import('../map/TripMap').then((m) => ({ default: m.TripMap })))
-const AVATAR_BG = ['#FFD9A8', '#BFE6E1', '#D9D4FB', '#FDE7DF']
-
-function TripHeader({ trip, tab, openProposals }: { trip: Trip; tab: Tab; openProposals: number }) {
-  const { user } = useAuth()
-  // You're shown on the right (link to My Trips); the stack is everyone else.
-  const others = trip.members.filter((m) => m.userId !== user?.id)
-  const shown = others.slice(0, 3)
-  const [inviting, setInviting] = useState(false)
-  const [today] = useState(() => new Date())
-  return (
-    <header className="topbar trip-head">
-      <div className="topbar-inner" style={{ paddingBottom: 0, flexDirection: 'column', alignItems: 'stretch' }}>
-        <div className="spread">
-          <div className="row" style={{ gap: 14 }}>
-            <Link to="/" aria-label="TravelPal home"><Logo /></Link>
-            <div>
-              <nav aria-label="Breadcrumb" style={{ fontSize: 13 }} className="muted">
-                <Link to="/trips" style={{ textDecoration: 'none' }}>My Trips</Link> <span aria-hidden="true">›</span> {trip.name}
-              </nav>
-              <h1 style={{ marginTop: 2, fontSize: 24, fontWeight: 800 }}>{trip.name}</h1>
-            </div>
-            <div className="row" style={{ gap: 8 }}>
-              <span className="pill pill-date">{formatRange(trip.startDate, trip.endDate)}</span>
-              {trip.cities.map((c) => <span key={c.id} className="pill pill-city">{c.name}{c.locked && <LockIcon />}</span>)}
-              <CitiesButton trip={trip} />
-              <span className="pill pill-soon">{countdown(trip.startDate, trip.endDate, today)}</span>
-            </div>
-          </div>
-          <div className="row" style={{ gap: 14 }}>
-            <div style={{ display: 'flex' }} aria-label={`${trip.members.length} members`}>
-              {shown.map((m, i) => (
-                <span key={m.userId} className="avatar" title={m.displayName} style={{ background: AVATAR_BG[i], marginLeft: i ? -8 : 0 }}>
-                  {m.displayName.slice(0, 1).toUpperCase()}
-                </span>
-              ))}
-              {others.length > 3 && <span className="avatar" style={{ background: 'var(--soft)', marginLeft: -8 }}>+{others.length - 3}</span>}
-            </div>
-            {canEdit(trip) && <Link className="btn" to={`/trips/${trip.id}/import`}>Import</Link>}
-            {canEdit(trip) && <button className="btn" onClick={() => setInviting(true)}><LinkIcon /> Invite</button>}
-            <Link to="/trips" className="me-link" title="My Trips">
-              <span className="avatar" aria-hidden="true">{user?.displayName.slice(0, 1).toUpperCase()}</span>
-              <span>{user?.displayName}</span>
-            </Link>
-          </div>
-        </div>
-        <nav aria-label="Trip sections" className="tabs">
-          {TABS.map(([t, label, path]) => (
-            <Link key={t} to={`/trips/${trip.id}${path}`} aria-current={tab === t ? 'page' : undefined} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              {label}
-              {t === 'suggestions' && openProposals > 0 && (
-                <span aria-label={`${openProposals} open`} style={{ background: '#FDE7DF', color: '#A9412A', borderRadius: 999, padding: '1px 8px', fontSize: 12, fontWeight: 700 }}>{openProposals}</span>
-              )}
-            </Link>
-          ))}
-        </nav>
-      </div>
-      {inviting && <InviteDialog trip={trip} onClose={() => setInviting(false)} />}
-    </header>
-  )
-}
 
 /**
  * How much of the top of the screen the sticky trip header (and, on narrow screens, the sticky map) covers, kept in
@@ -111,105 +47,6 @@ function useStickyStack(mapPanel: { current: HTMLElement | null }) {
   return stack
 }
 
-function useReorder(trip: Trip) {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: ({ day, ids, expected }: { day: number; ids: string[]; expected: string[] }) =>
-      api(`/api/trips/${trip.id}/days/${day}/order`, { method: 'PUT', body: { ids, expected } }),
-    onSettled: () => qc.invalidateQueries({ queryKey: ['destinations', trip.id] }),
-  })
-}
-
-function DayCard({ trip, index, stops, entries, prevEntries, active, selectedId, onSelect, onAdd, onEdit, onOptimize, onFindMore }: {
-  trip: Trip; index: number; stops: Destination[]; entries: Entry[]; prevEntries: Entry[]; active: boolean; selectedId: string | null
-  onSelect: (id: string) => void; onAdd: () => void; onEdit: (d: Destination) => void; onOptimize: () => void
-  onFindMore: (free: string) => void
-}) {
-  const free = stops.length > 0 ? freeTime(stops, entries, prevEntries) : null
-  const date = dayDate(trip, index)
-  const color = dayColor(index)
-  const reorder = useReorder(trip)
-  const editable = canEdit(trip)
-
-  function move(i: number, by: number) {
-    const expected = stops.map((s) => s.id)
-    const ids = [...expected]
-    ;[ids[i], ids[i + by]] = [ids[i + by], ids[i]]
-    reorder.mutate({ day: index, ids, expected })
-  }
-
-  const city = cityForDay(trip.cities, date)?.name
-  if (stops.length === 0 && entries.length === 0) {
-    // Long trips have many open days: keep them to one slim row each so the planned days stand out.
-    return (
-      <article className="card day-card day-empty" data-day={index} data-active={active} aria-labelledby={`day-${index}`} style={{ '--c': color } as CSSProperties}>
-        <span className="dot" style={{ width: 10, height: 10, background: color }} aria-hidden="true" />
-        <h2 id={`day-${index}`}>Day {index + 1}</h2>
-        <span className="muted day-empty-date">{formatDay(date)}{city && ` · ${city}`}</span>
-        <span className="muted day-empty-note">Nothing planned yet.</span>
-        {editable && <button className="btn btn-soft" onClick={onAdd} aria-label={`Add a place to Day ${index + 1}`}>+ Add</button>}
-      </article>
-    )
-  }
-
-  return (
-    <article className="card day-card" data-day={index} data-active={active} aria-labelledby={`day-${index}`} style={{ '--c': color } as CSSProperties}>
-      <div className="spread">
-        <div className="row">
-          <span className="dot" style={{ width: 12, height: 12, background: color }} aria-hidden="true" />
-          <h2 id={`day-${index}`} style={{ fontSize: 18, fontWeight: 800 }}>Day {index + 1}</h2>
-          <span className="muted" style={{ fontSize: 14, fontWeight: 500 }}>{formatDay(date)} · {cityForDay(trip.cities, date)?.name}</span>
-        </div>
-        {stops.length > 0 && <span className="muted" style={{ fontSize: 13, fontWeight: 600 }}>{stops.length} {stops.length === 1 ? 'stop' : 'stops'}</span>}
-      </div>
-      <EntryList trip={trip} entries={sideEntries(entries)} date={date} />
-      {reorder.error instanceof ApiError && reorder.error.status === 409 && (
-        <div role="alert" className="error">Someone else reordered this day. Showing the latest.</div>
-      )}
-      <EntryList trip={trip} entries={[]} date={date} rows={dayRows(stops, entries)} renderStop={({ stop: s, index: i, outOfOrder }) => (
-          <li key={s.id} className="stop" data-selected={s.id === selectedId} data-stop={s.id}>
-            <span className="num" style={{ background: color }}>{i + 1}</span>
-            <span style={{ width: 52, flex: 'none', fontSize: 14, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{s.startTime?.slice(0, 5) ?? '—'}{outOfOrder && <span className="pill pill-warn" title="This time was set before the stops were reordered" style={{ display: 'block', fontSize: 11 }}>time stale</span>}</span>
-            <button className="stop-main" onClick={() => onSelect(s.id)} onDoubleClick={() => onEdit(s)}>
-              <span style={{ display: 'block', fontSize: 15, fontWeight: 700 }}>{s.name}</span>
-              <span className="muted" style={{ display: 'block', fontSize: 13, marginTop: 2 }}>
-                {[s.address?.split(',')[0], s.durationMin && `about ${formatDuration(s.durationMin)}`, bestTime(s),
-                  s.lat == null && 'not on the map yet'].filter(Boolean).join(' · ')}
-              </span>
-            </button>
-            <span className="stop-actions">
-              {s.locked && <span className="pill pill-warn"><LockIcon /> Locked</span>}
-              {editable && (
-                <>
-                  <button className="icon-btn" aria-label={`Move ${s.name} up`} disabled={i === 0 || reorder.isPending} onClick={() => move(i, -1)}>↑</button>
-                  <button className="icon-btn" aria-label={`Move ${s.name} down`} disabled={i === stops.length - 1 || reorder.isPending} onClick={() => move(i, 1)}>↓</button>
-                </>
-              )}
-              <button className="btn btn-soft" onClick={() => onEdit(s)}>{editable ? 'Edit' : 'Details'}</button>
-            </span>
-          </li>
-      )} />
-      {free?.kind === 'untimed' && (
-        <div className="free-time">
-          <span><strong>{free.count} {free.count === 1 ? 'place needs' : 'places need'} a time</strong> · free time can't be worked out until each stop has one</span>
-        </div>
-      )}
-      {free?.kind === 'gap' && (
-        <div className="free-time">
-          <span><strong>Free time</strong> · {free.from} – {free.to}, nothing planned</span>
-          <button className="btn-ghost" style={{ border: 0, background: 'none', color: 'var(--accent)', fontWeight: 700, minHeight: 44 }}
-            onClick={() => onFindMore(`${free.from} – ${free.to}`)}>Find More Places</button>
-        </div>
-      )}
-      {editable && (
-        <div className="row" style={{ marginTop: 14, gap: 8 }}>
-          <button className="btn btn-soft" onClick={onAdd}>+ Add</button>
-          {stops.length > 1 && <button className="btn btn-soft" onClick={onOptimize}>Optimize Day</button>}
-        </div>
-      )}
-    </article>
-  )
-}
 
 /** The map position of the city a day happens in, if that city has one. */
 function cityPoint(trip: Trip, day: number): [number, number] | undefined {
@@ -377,114 +214,6 @@ function Itinerary({ trip, destinations, entries, firstDay }: {
   )
 }
 
-type Filter = 'all' | 'scheduled' | 'unscheduled'
-
-/**
- * An idea's day picker. A failed save shows on this row with Retry for the chosen day; the list is refreshed
- * either way, so a retry after someone else's edit uses the latest version.
- */
-function AddToDay({ trip, d }: { trip: Trip; d: Destination }) {
-  const qc = useQueryClient()
-  const [day, setDay] = useState('')
-  const save = useMutation({
-    mutationFn: (to: number) => api(`/api/trips/${trip.id}/destinations/${d.id}`, { method: 'PUT', body: toInput(d, { dayIndex: to }) }),
-    onSettled: () => qc.invalidateQueries({ queryKey: ['destinations', trip.id] }),
-  })
-  return (
-    <span className="row" style={{ gap: 8 }}>
-      <label className="row" style={{ fontSize: 13, fontWeight: 700, gap: 8 }}>
-        Add to Day
-        <select aria-label={`Add ${d.name} to day`} value={day} disabled={save.isPending}
-          style={{ minHeight: 40, borderRadius: 10, border: '1.5px solid var(--line-2)', padding: '0 8px' }}
-          onChange={(e) => { setDay(e.target.value); if (e.target.value) save.mutate(Number(e.target.value)) }}>
-          <option value="" disabled>Choose…</option>
-          {Array.from({ length: trip.dayCount }, (_, i) => <option key={i} value={i}>Day {i + 1}</option>)}
-        </select>
-      </label>
-      {save.error && (
-        <span role="alert" className="error row" style={{ gap: 8, fontSize: 13 }}>
-          {save.error.message}
-          <button className="btn btn-soft" onClick={() => save.mutate(Number(day))}>Retry</button>
-        </span>
-      )}
-    </span>
-  )
-}
-
-function DestinationsTab({ trip, destinations }: { trip: Trip; destinations: Destination[] }) {
-  const [filter, setFilter] = useState<Filter>('all')
-  const [adding, setAdding] = useState(false)
-  const [editing, setEditing] = useState<Destination | null>(null)
-  const [discover, setDiscover] = useState<DiscoverAsk | null>(null)
-  const [mode, setMode] = useState<Mode>('BALANCED')
-  const optimize = useOptimize(trip.id)
-  const ideas = destinations.filter((d) => d.dayIndex === null)
-  const shown = destinations.filter((d) => filter === 'all' || (filter === 'scheduled') === (d.dayIndex !== null))
-  const count = (f: Filter) => destinations.filter((d) => f === 'all' || (f === 'scheduled') === (d.dayIndex !== null)).length
-
-  return (
-    <main className="page" style={{ maxWidth: 960, paddingTop: 24 }}>
-      <div className="spread">
-        <div className="segmented" role="group" aria-label="Filter destinations">
-          {(['all', 'scheduled', 'unscheduled'] as Filter[]).map((f) => (
-            <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
-              {f[0].toUpperCase() + f.slice(1)} · {count(f)}
-            </button>
-          ))}
-        </div>
-        <div className="row" style={{ gap: 10 }}>
-          <button className="btn" onClick={() => setDiscover({ dayIndex: null, context: `Anywhere in ${trip.cities[0]?.name ?? 'the trip'}` })}>Find More Places</button>
-          {canEdit(trip) && <button className="btn" onClick={() => setAdding(true)}><PlusIcon /> Add Destination</button>}
-        </div>
-      </div>
-      {canEdit(trip) && ideas.length > 0 && (
-        <section className="fit-ideas" aria-label="Fit ideas into days">
-          <div>
-            <strong>{ideas.length} {ideas.length === 1 ? 'idea isn\'t' : 'ideas aren\'t'} on a day yet</strong>
-            <span>Fit them into the days by where they are. You'll see a preview before anything changes.</span>
-          </div>
-          <div className="row" style={{ gap: 10 }}>
-            <PaceSwitch value={mode} onChange={setMode} />
-            <button className="btn btn-primary" disabled={optimize.isPending}
-              onClick={() => optimize.mutate({ mode, scope: 'SELECTION', destinationIds: ideas.map((d) => d.id) })}>
-              <SparkleIcon /> Fit into days
-            </button>
-          </div>
-        </section>
-      )}
-      {optimize.error && <div role="alert" className="error" style={{ marginTop: 16 }}>{optimize.error.message}</div>}
-      <ul style={{ listStyle: 'none', margin: '20px 0 0', padding: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {shown.length === 0 && <li><Empty title="No places here yet.">Add a few spots you're curious about. They can sit here until you decide on a day.</Empty></li>}
-        {shown.map((d) => (
-          <li key={d.id} className="card spread dest-row" style={d.dayIndex === null ? undefined : { '--c': dayColor(d.dayIndex) } as CSSProperties}>
-            <button className="stop-main row" style={{ gap: 12, flexWrap: 'nowrap' }} onClick={() => setEditing(d)}>
-              {/* Name first for screen readers; the day chip still shows first (CSS order). */}
-              <span style={{ minWidth: 0 }}>
-                <span style={{ display: 'block', fontWeight: 700 }}>{d.name}</span>
-                {(d.startTime || bestTime(d)) && (
-                  <span className="muted" style={{ display: 'block', fontSize: 13 }}>
-                    {[d.startTime?.slice(0, 5), bestTime(d)].filter(Boolean).join(' · ')}
-                  </span>
-                )}
-              </span>
-              <span className="sr-only">, </span>
-              {d.dayIndex === null
-                ? <span className="day-tag day-tag-idea">Idea</span>
-                : <span className="day-tag" title={formatDay(dayDate(trip, d.dayIndex))}>Day {d.dayIndex + 1}</span>}
-            </button>
-            {d.dayIndex === null && canEdit(trip) && <AddToDay trip={trip} d={d} />}
-          </li>
-        ))}
-      </ul>
-      {adding && <AddDestinationDialog trip={trip} day={null} onClose={() => setAdding(false)} />}
-      {editing && <EditDestinationDialog trip={trip} dest={editing} onClose={() => setEditing(null)} onMoreLikeThis={() => {
-        setDiscover({ dayIndex: null, like: { id: editing.id, name: editing.name }, context: `More like ${editing.name}` })
-        setEditing(null)
-      }} />}
-      {discover && <DiscoverSheet trip={trip} ask={discover} onClose={() => setDiscover(null)} />}
-    </main>
-  )
-}
 
 /** "Imported 23 places and 9 notes. Undo": shown once after an import, with the same Undo as in Activity. */
 function ImportToast({ trip, result }: { trip: Trip; result: ImportResult }) {
@@ -522,13 +251,7 @@ export function TripPage({ tab }: { tab: Tab }) {
     flushSync(() => setAskOpen(false))
     askButton.current?.focus()
   }
-  useTripLive(tripId)
-  const trip = useQuery({ queryKey: ['trip', tripId], queryFn: () => api<Trip>(`/api/trips/${tripId}`) })
-  const destinations = useQuery({ queryKey: ['destinations', tripId], queryFn: () => api<Destination[]>(`/api/trips/${tripId}/destinations`) })
-  const proposals = useProposalCounts(tripId)
-  // Entries never block the page: without them the trip still shows its places.
-  const entries = useQuery({ queryKey: ['entries', tripId], queryFn: () => api<Entry[]>(`/api/trips/${tripId}/entries`) })
-
+  const { trip, destinations, entries, proposals } = useTripQueries(tripId)
   if (trip.error || destinations.error) {
     return (
       <main className="page">
