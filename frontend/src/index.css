@@ -349,3 +349,8 @@ main.page, .workspace, .optimize-page { animation: rise .5s var(--ease) both; }
   .review-bar .btn:not(.btn-primary) { flex: 1; }
 }
 @media (prefers-reduced-motion: reduce) { .review-tabs button { transition: none; } }
+/* cities */
+.cities-list { list-style: none; margin: 0; padding: 0; }
+.cities-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.cities-name { flex: 1; font-weight: 600; }
+.cities-form { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; }
