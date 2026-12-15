@@ -5,6 +5,27 @@ Principle: make the loop *add a place → rearrange → preview optimize → app
 Calm workspace, expressive landing (landing stays as approved). Motion only to explain a change. No new runtime deps.
 Avoid AI-app clichés: sparkle icons, shiny button sweeps, floating chat capsule, pill soup, chat-bubble-first layouts, emoji icons.
 
+## Status (end of 2026-12-15)
+
+- **Round A:** done and merged (A1 to A4), plus a fix pass for Codex's 2 high / 4 medium findings.
+- **Round B wave 1:** done and merged.
+  - B1: the optimizer keeps stops outside the selection fixed, holds and flags unlocated stops, and flags overlapping locks.
+  - B2: the preview is read-only, and hints are saved on Apply (undoable).
+  - B3: TripPage is split into TripHeader, DayCard, DestinationsTab and TripQueries. Mobile gets a plain-text header, scrollable tabs, a map toggle, an Assistant toolbar button and compact rows.
+  - B4: the map is stable.
+- **Suites:** all green after the merge (frontend 144 tests, 96% lines / 87% branches; ai-service; core-api).
+- **Not done yet:** a browser check at 390px of the B3 mobile CSS, and the Codex review of wave 1 (see "Next session").
+
+### Next session, in order
+1. Run Codex's review of wave 1 (`adversarial-review --base ee5f8ab`); today's run was stopped at session end. Fix its findings.
+2. Do a quick browser check at 390px and 1280px: trip page, optimize review, map toggle.
+3. Round B wave 2: B5 PlaceSearch, B6 discovery, B7 import, B8 proposal times.
+4. Leftovers from B3:
+   - The Assistant button only shows on the Main Trip and Destinations tabs.
+   - `AskAiButton` in `assistant.tsx` is unused; delete it.
+   - The `.btn-primary` sheen and the pink Suggestions badge go in C7.
+5. Round C, then one Playwright E2E run at the end, then a release PR.
+
 ## Round A — trust and correctness
 
 | Id | Owner files | Change | Done when |

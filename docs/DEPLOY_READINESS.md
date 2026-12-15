@@ -37,10 +37,15 @@ logout. In the browser: sign-up, session kept across reload, `/import` direct lo
 
 ## Before deploying (needs you)
 
-- **The `ANTHROPIC_API_KEY` in `.env` is rejected by Anthropic (401).** The assistant shows "unavailable" until a
-  valid key is set. Create a new key and use it locally and in Render.
+- ~~The `ANTHROPIC_API_KEY` in `.env` was rejected (401).~~ Replaced 2026-12-15; use the new key in Render too.
 - Generate fresh keys with `deploy/render/make-keys.sh` (the local `keys.local.env` is old: delete it after pasting).
 - Memory: core-api idles at about 400 MB of Render's 512 MB. Watch for restarts under load; the next plan up fixes it.
 - First page load after a cold start is slow (about 4 s locally at 0.5 CPU; Render free is 0.1 CPU).
 
 Out of scope: Dependabot PRs (#14-#55), AWS apply, new features.
+
+## Update 2026-12-15 (later)
+
+The new `ANTHROPIC_API_KEY` works: the assistant streams real replies in Render mode.
+Develop now also has UX rounds A and B wave 1 (see docs/UX_PLAN.md). Release PR #56 (develop -> main) follows develop,
+so it now includes them: re-run the Render-mode smoke test before merging it.
