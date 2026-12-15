@@ -45,16 +45,18 @@ function AccountDialog({ onClose }: { onClose: () => void }) {
 export function TopBar() {
   const { user, logout } = useAuth()
   const [account, setAccount] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   return (
     <header className="topbar">
       <div className="topbar-inner">
         <Link to="/" className="brand"><Logo /> TravelPal</Link>
         <div className="row">
           <button className="avatar" aria-label="Your account" onClick={() => setAccount(true)}>{user?.displayName.slice(0, 1).toUpperCase()}</button>
-          <button className="btn btn-ghost" onClick={logout}>Log out</button>
+          <button className="btn btn-ghost" onClick={() => logout().catch(() => setError("Couldn't sign out. Check your connection and try again."))}>Log out</button>
           {account && <AccountDialog onClose={() => setAccount(false)} />}
         </div>
       </div>
+      {error && <div role="alert" className="error">{error}</div>}
     </header>
   )
 }

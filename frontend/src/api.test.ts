@@ -6,6 +6,7 @@ const json = (status: number, body?: unknown) =>
 const session = (token: string) => ({ accessToken: token, user: { id: '1', email: 'a@b.c', displayName: 'A' } })
 
 afterEach(() => vi.unstubAllGlobals())
+const other = { accessToken: 'bob', user: { id: '2', email: 'b@b.c', displayName: 'B' } }
 
 describe('api client', () => {
   it('sends the bearer token and retries once after refreshing an expired one', async () => {
@@ -91,13 +92,40 @@ describe('api client', () => {
     expect(fetch.mock.calls[0][0]).toBe('/api/auth/logout')
   })
 
-  it('forgets the access token even when logout cannot reach the server', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(json(200, session('tok'))).mockRejectedValueOnce(new TypeError('offline')))
-    await startSession('/api/auth/login', {})
-    await expect(endSession()).rejects.toThrow('offline')
-    const fetch = vi.fn().mockResolvedValue(json(200, []))
+  it('does not adopt a token for a different user after a refresh; reloads instead', async () => {
+    const reload = vi.fn()
+    vi.stubGlobal('location', { ...window.location, reload })
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(json(200, session('t1')))
+      .mockResolvedValueOnce(json(401))
+      .mockResolvedValueOnce(json(200, other))
     vi.stubGlobal('fetch', fetch)
+    await startSession('/api/auth/login', {})
+    await expect(api('/api/trips')).rejects.toBeInstanceOf(ApiError)
+    expect(reload).toHaveBeenCalledOnce()
+    expect(fetch).toHaveBeenCalledTimes(3) // no retry with Bob's token
+  })
+
+  it('endSession rejects on a non-ok response or a network failure and keeps the token', async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(json(200, session('t1')))
+      .mockResolvedValueOnce(json(500))
+      .mockRejectedValueOnce(new TypeError('offline'))
+      .mockResolvedValueOnce(json(200, []))
+    vi.stubGlobal('fetch', fetch)
+    await startSession('/api/auth/login', {})
+    await expect(endSession()).rejects.toBeInstanceOf(ApiError)
+    await expect(endSession()).rejects.toThrow('offline')
     await api('/api/trips')
-    expect(new Headers(fetch.mock.calls[0][1].headers).get('Authorization')).toBeNull()
+    expect(fetch.mock.calls[3][1].headers.get('Authorization')).toBe('Bearer t1')
+  })
+
+  it('refreshes under a navigator lock when available, and resolves null on network errors', async () => {
+    const request = vi.fn((_n: string, cb: () => Promise<Response>) => cb())
+    vi.stubGlobal('navigator', { ...navigator, locks: { request } })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(json(200, session('t9'))).mockRejectedValueOnce(new TypeError('offline')))
+    expect((await refreshSession())?.accessToken).toBe('t9')
+    expect(request).toHaveBeenCalledWith('travelpal-refresh', expect.any(Function))
+    expect(await refreshSession()).toBeNull()
   })
 })
