@@ -21,6 +21,18 @@ describe('api client', () => {
     expect(fetch.mock.calls[1][1].headers.get('Authorization')).toBe('Bearer t1')
     expect(fetch.mock.calls[2][0]).toBe('/api/auth/refresh')
     expect(fetch.mock.calls[3][1].headers.get('Authorization')).toBe('Bearer t2')
+    expect(fetch.mock.calls[2][1].headers.get('Authorization')).toBeNull()
+    expect(fetch.mock.calls[2][1].headers.get('X-XSRF-TOKEN')).toBe('test-xsrf')
+  })
+
+  it('logout sends the CSRF token but not the (possibly expired) bearer', async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(json(200, session('t1'))).mockResolvedValueOnce(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetch)
+    await startSession('/api/auth/login', {})
+    await endSession()
+    const h = new Headers(fetch.mock.calls[1][1].headers)
+    expect(h.get('Authorization')).toBeNull()
+    expect(h.get('X-XSRF-TOKEN')).toBe('test-xsrf')
   })
 
   it('surfaces problem-detail messages and handles 204', async () => {
