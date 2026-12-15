@@ -72,7 +72,7 @@ it('reorders a day with the move buttons', async () => {
   const calls = api()
   renderAt('/trips/t1', routes)
   await userEvent.click(await screen.findByRole('button', { name: 'Move Meiji Jingu down' }))
-  await waitFor(() => expect(calls.find((c) => c.url.endsWith('/order'))?.body).toEqual({ ids: ['Cat Street', 'Meiji Jingu'] }))
+  await waitFor(() => expect(calls.find((c) => c.url.endsWith('/order'))?.body).toEqual({ ids: ['Cat Street', 'Meiji Jingu'], expected: ['Meiji Jingu', 'Cat Street'] }))
   expect(screen.getByRole('button', { name: 'Move Meiji Jingu up' })).toBeDisabled()
 })
 
@@ -116,7 +116,32 @@ it('edits, locks and removes a stop', async () => {
 
   await userEvent.click(within(day1).getAllByRole('button', { name: 'Edit' })[1])
   await userEvent.click(screen.getByRole('button', { name: 'Remove' }))
-  await waitFor(() => expect(calls.some((c) => c.method === 'DELETE')).toBe(true))
+  expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
+  await userEvent.click(screen.getByRole('button', { name: 'Yes, remove' }))
+  await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.url.endsWith('Cat Street?version=0'))).toBe(true))
+})
+
+it('keeps the place and offers the latest when removal hits a 409', async () => {
+  const calls = api({}, { 'DELETE /api/trips/t1/destinations/Cat Street': () => json(409, { detail: 'stale' }) })
+  renderAt('/trips/t1', routes)
+  const day1 = await screen.findByRole('article', { name: 'Day 1' })
+  await userEvent.click(within(day1).getAllByRole('button', { name: 'Edit' })[1])
+  await userEvent.click(screen.getByRole('button', { name: 'Remove' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Yes, remove' }))
+  expect(await screen.findByText(/This place changed while you were editing/)).toBeInTheDocument()
+  const gets = () => calls.filter((c) => c.url === '/api/trips/t1/destinations' && c.method === 'GET').length
+  const before = gets()
+  await userEvent.click(screen.getByRole('button', { name: 'Review latest' }))
+  await waitFor(() => expect(gets()).toBeGreaterThan(before))
+  await waitFor(() => expect(screen.queryByText(/This place changed/)).not.toBeInTheDocument())
+  expect(screen.getByLabelText('Name')).toHaveValue('Cat Street')
+})
+
+it('shows a recovery message when a reorder is stale', async () => {
+  api({}, { 'PUT /api/trips/t1/days/0/order': () => json(409, { detail: 'stale' }) })
+  renderAt('/trips/t1', routes)
+  await userEvent.click(await screen.findByRole('button', { name: 'Move Meiji Jingu down' }))
+  expect(await screen.findByText('Someone else reordered this day. Showing the latest.')).toBeInTheDocument()
 })
 
 it('viewers get a read-only plan', async () => {

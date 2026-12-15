@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { flushSync } from 'react-dom'
 import { Link, useLocation, useParams } from 'react-router'
-import { api } from '../api'
+import { ApiError, api } from '../api'
 import { useAuth } from '../auth'
 import { AddDestinationDialog, EditDestinationDialog, InviteDialog } from '../dialogs'
 import { LinkIcon, LockIcon, Logo, PlusIcon, SparkleIcon } from '../icons'
@@ -114,8 +114,8 @@ function useStickyStack(mapPanel: { current: HTMLElement | null }) {
 function useReorder(trip: Trip) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ day, ids }: { day: number; ids: string[] }) =>
-      api(`/api/trips/${trip.id}/days/${day}/order`, { method: 'PUT', body: { ids } }),
+    mutationFn: ({ day, ids, expected }: { day: number; ids: string[]; expected: string[] }) =>
+      api(`/api/trips/${trip.id}/days/${day}/order`, { method: 'PUT', body: { ids, expected } }),
     onSettled: () => qc.invalidateQueries({ queryKey: ['destinations', trip.id] }),
   })
 }
@@ -132,9 +132,10 @@ function DayCard({ trip, index, stops, entries, prevEntries, active, selectedId,
   const editable = canEdit(trip)
 
   function move(i: number, by: number) {
-    const ids = stops.map((s) => s.id)
+    const expected = stops.map((s) => s.id)
+    const ids = [...expected]
     ;[ids[i], ids[i + by]] = [ids[i + by], ids[i]]
-    reorder.mutate({ day: index, ids })
+    reorder.mutate({ day: index, ids, expected })
   }
 
   const city = cityForDay(trip.cities, date)?.name
@@ -162,6 +163,9 @@ function DayCard({ trip, index, stops, entries, prevEntries, active, selectedId,
         {stops.length > 0 && <span className="muted" style={{ fontSize: 13, fontWeight: 600 }}>{stops.length} {stops.length === 1 ? 'stop' : 'stops'}</span>}
       </div>
       <EntryList trip={trip} entries={sideEntries(entries)} date={date} />
+      {reorder.error instanceof ApiError && reorder.error.status === 409 && (
+        <div role="alert" className="error">Someone else reordered this day. Showing the latest.</div>
+      )}
       <EntryList trip={trip} entries={[]} date={date} rows={dayRows(stops, entries)} renderStop={({ stop: s, index: i, outOfOrder }) => (
           <li key={s.id} className="stop" data-selected={s.id === selectedId} data-stop={s.id}>
             <span className="num" style={{ background: color }}>{i + 1}</span>

@@ -57,3 +57,16 @@ it('a 409 on any mutation refetches everything', async () => {
   await qc.getMutationCache().build(qc, { mutationFn: () => Promise.reject(new ApiError(400, 'bad')) }).execute(undefined).catch(() => {})
   expect(spy).not.toHaveBeenCalled()
 })
+
+it('refreshes an open proposal when the stream reports a change', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => sse('event:changed\ndata:{}\n\n')))
+  const qc = new QueryClient()
+  qc.setQueryData(['proposals', 't1', 'detail', 'p9'], { id: 'p9' })
+  function Probe() {
+    useTripLive('t1')
+    return null
+  }
+  const { unmount } = render(<QueryClientProvider client={qc}><Probe /></QueryClientProvider>)
+  await waitFor(() => expect(qc.getQueryState(['proposals', 't1', 'detail', 'p9'])?.isInvalidated).toBe(true))
+  unmount()
+})
