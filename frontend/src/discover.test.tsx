@@ -37,9 +37,9 @@ function setup(extra = {}) {
 
 describe('freeTime', () => {
   it('finds the longest gap of 90+ minutes inside the day', () => {
-    expect(freeTime(stops)).toEqual({ from: '12:45', to: '19:00' })
+    expect(freeTime(stops)).toEqual({ kind: 'gap', from: '12:45', to: '19:00' })
     expect(freeTime([dest('a', 0, 0, { startTime: '09:00:00', durationMin: 570 })])).toBeNull()
-    expect(freeTime([dest('a', 0, 0, { startTime: null })])).toEqual({ from: '09:00', to: '19:00' })
+    expect(freeTime([dest('a', 0, 0, { startTime: null })])).toEqual({ kind: 'untimed', count: 1 })
   })
 })
 
@@ -124,15 +124,4 @@ it('paste a link to pick a place in Add Destination', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Add Directly' }))
   await waitFor(() => expect(calls.find((c) => c.method === 'POST' && c.url.endsWith('/destinations'))?.body)
     .toMatchObject({ name: 'Koffee Mameya Kakeru', lat: 35.68, providerId: 'osm:N9' }))
-})
-
-it('the assistant can open suggestions', async () => {
-  const sse = 'event: proposal\ndata: {"type":"discover","query":"quiet bars","day_number":1}\n\nevent: done\ndata: {}\n\n'
-  const calls = setup({ 'POST /api/trips/t1/assistant': () => new Response(sse, { status: 200 }) })
-  renderAt('/trips/t1', routes)
-  await userEvent.click(await screen.findByRole('button', { name: 'Ask AI' }))
-  await userEvent.type(screen.getByLabelText('Message the assistant'), 'any quiet bars?{Enter}')
-  await userEvent.click(await screen.findByRole('button', { name: 'Show suggestions: quiet bars' }))
-  expect(await screen.findByText('Near Day 1')).toBeInTheDocument()
-  await waitFor(() => expect(calls.find((c) => c.url.endsWith('/discover'))?.body).toEqual({ query: 'quiet bars', dayIndex: 0, likeDestinationId: null }))
 })

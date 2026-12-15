@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -37,12 +38,12 @@ public class DestinationController {
                 visitAfter, visitBefore, dayTrip);
         }
     }
-    public record ReorderRequest(@NotNull @Size(max = 200) List<UUID> ids) {}
+    public record ReorderRequest(@NotNull @Size(max = 200) List<UUID> ids, @NotNull @Size(max = 200) List<UUID> expected) {}
     public record DestinationDto(UUID id, String name, String address, Double lat, Double lng, String providerId, String notes,
                                  Integer durationMin, Integer dayIndex, Integer position, LocalTime startTime, boolean locked,
                                  Flexibility flexibility, long version, LocalTime visitAfter, LocalTime visitBefore, boolean dayTrip,
                                  String hintsSource) {
-        static DestinationDto of(Destination d) {
+        public static DestinationDto of(Destination d) {
             return new DestinationDto(d.getId(), d.getName(), d.getAddress(), d.getLat(), d.getLng(), d.getProviderId(), d.getNotes(),
                 d.getDurationMin(), d.getDayIndex(), d.getPosition(), d.getStartTime(), d.isLocked(), d.getFlexibility(), d.getVersion(),
                 d.getVisitAfter(), d.getVisitBefore(), d.isDayTrip(), d.getHintsSource());
@@ -74,8 +75,9 @@ public class DestinationController {
 
     @DeleteMapping("/destinations/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void delete(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID tripId, @PathVariable UUID id) {
-        service.delete(Auth.userId(jwt), tripId, id);
+    void delete(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID tripId, @PathVariable UUID id,
+                @RequestParam(required = false) Long version) {
+        service.delete(Auth.userId(jwt), tripId, id, version);
     }
 
     @PostMapping("/events/{eventId}/undo")
@@ -87,6 +89,6 @@ public class DestinationController {
     @PutMapping("/days/{dayIndex}/order")
     List<DestinationDto> reorder(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID tripId, @PathVariable int dayIndex,
                                  @Valid @RequestBody ReorderRequest req) {
-        return service.reorder(Auth.userId(jwt), tripId, dayIndex, req.ids()).stream().map(DestinationDto::of).toList();
+        return service.reorder(Auth.userId(jwt), tripId, dayIndex, req.ids(), req.expected()).stream().map(DestinationDto::of).toList();
     }
 }

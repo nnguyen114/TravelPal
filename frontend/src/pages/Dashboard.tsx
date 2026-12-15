@@ -45,16 +45,18 @@ function AccountDialog({ onClose }: { onClose: () => void }) {
 export function TopBar() {
   const { user, logout } = useAuth()
   const [account, setAccount] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   return (
     <header className="topbar">
       <div className="topbar-inner">
         <Link to="/" className="brand"><Logo /> TravelPal</Link>
         <div className="row">
           <button className="avatar" aria-label="Your account" onClick={() => setAccount(true)}>{user?.displayName.slice(0, 1).toUpperCase()}</button>
-          <button className="btn btn-ghost" onClick={logout}>Log out</button>
+          <button className="btn btn-ghost" onClick={() => logout().catch(() => setError("Couldn't sign out. Check your connection and try again."))}>Log out</button>
           {account && <AccountDialog onClose={() => setAccount(false)} />}
         </div>
       </div>
+      {error && <div role="alert" className="error">{error}</div>}
     </header>
   )
 }
@@ -157,9 +159,12 @@ export function Dashboard() {
             <h1 style={{ fontSize: 40, fontWeight: 800, marginTop: 6 }}>My Trips</h1>
             <p className="muted" style={{ margin: '6px 0 0' }}>{upcomingLine(trips.data, today)}</p>
           </div>
-          <button className="btn btn-primary" style={{ minHeight: 48, borderRadius: 14 }} onClick={() => setCreating(true)}>
-            <PlusIcon /> Create Trip
-          </button>
+          <div className="row" style={{ gap: 10 }}>
+            <Link className="btn" style={{ minHeight: 48, borderRadius: 14 }} to="/import">Import itinerary</Link>
+            <button className="btn btn-primary" style={{ minHeight: 48, borderRadius: 14 }} onClick={() => setCreating(true)}>
+              <PlusIcon /> Create Trip
+            </button>
+          </div>
         </div>
         {trips.error && <div role="alert" className="error" style={{ marginTop: 24 }}>{trips.error.message}</div>}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 24, marginTop: 36 }}>

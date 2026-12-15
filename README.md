@@ -35,7 +35,7 @@ One Blueprint (`render.yaml`) on free plans: see [deploy/render/README.md](deplo
 ## Deploying to AWS
 
 Infrastructure is Terraform in `infra/` (not applied yet): see [infra/README.md](infra/README.md).
-Security review and accepted risks: [docs/SECURITY.md](docs/SECURITY.md). Load test: `load/trips.js` (k6).
+Security review and accepted risks: [docs/SECURITY.md](docs/SECURITY.md). Deploy status: [docs/DEPLOY_READINESS.md](docs/DEPLOY_READINESS.md). UX plan: [docs/UX_PLAN.md](docs/UX_PLAN.md). Recurring mistakes to avoid: [docs/LESSONS.md](docs/LESSONS.md). Load test: `load/trips.js` (k6).
 
 ## Branching
 `main` (production) ← `develop` (integration) ← `feature/*`, `fix/*`, `chore/*`. PRs only; Conventional Commits.

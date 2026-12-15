@@ -14,12 +14,16 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalTime;
 import java.util.LinkedHashMap;
 
@@ -35,6 +39,8 @@ public class OptimizeService {
     record JobRequested(UUID previewId, String body) {}
 
     private static final Logger log = LoggerFactory.getLogger(OptimizeService.class);
+    /** Longer than SQS's 5 tries at a 180 s visibility timeout (Terraform); a preview still pending after this never got its job. */
+    static final Duration PENDING_DEADLINE = Duration.ofMinutes(15);
 
     private final OptimizationPreviewRepository previews;
     private final TripAccess access;
@@ -45,9 +51,11 @@ public class OptimizeService {
     private final AiQuota quota;
     private final ApplicationEventPublisher events;
     private final JsonMapper json;
+    private final TransactionTemplate newTx;
 
     OptimizeService(OptimizationPreviewRepository previews, TripAccess access, TripService trips, TripSnapshot snapshots,
-                    DestinationService destinations, OptimizeQueue queue, AiQuota quota, ApplicationEventPublisher events, JsonMapper json) {
+                    DestinationService destinations, OptimizeQueue queue, AiQuota quota, ApplicationEventPublisher events, JsonMapper json,
+                    PlatformTransactionManager txManager) {
         this.previews = previews;
         this.access = access;
         this.trips = trips;
@@ -57,6 +65,9 @@ public class OptimizeService {
         this.quota = quota;
         this.events = events;
         this.json = json;
+        // After commit the request's transaction is finished, so the failure update needs its own.
+        this.newTx = new TransactionTemplate(txManager);
+        this.newTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     @Transactional
@@ -92,16 +103,16 @@ public class OptimizeService {
             queue.send(e.body());
         } catch (RuntimeException ex) {
             log.error("Could not queue optimize job {}", e.previewId(), ex);
-            fail(e.previewId(), "Couldn't start the optimizer. Try again.");
+            // A crash between commit and send skips this; PENDING_DEADLINE settles that preview instead.
+            newTx.executeWithoutResult(s -> previews.findById(e.previewId())
+                .ifPresent(p -> p.complete(OptimizationPreview.Status.FAILED, null, "Couldn't start the optimizer. Try again.")));
         }
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void fail(UUID previewId, String error) {
-        previews.findById(previewId).ifPresent(p -> p.complete(OptimizationPreview.Status.FAILED, null, error));
-    }
-
-    /** Results are idempotent: duplicates or late answers for settled previews are ignored. */
+    /**
+     * Results are idempotent: duplicates or late answers for settled previews are ignored. A result racing a discard
+     * or expiry loses on the preview's version and rolls back; SQS then redelivers it, and it's ignored.
+     */
     @EventListener
     @Transactional
     public void onResult(OptimizeQueue.ResultReceived msg) {
@@ -110,9 +121,6 @@ public class OptimizeService {
         previews.findById(id).filter(p -> p.getStatus() == OptimizationPreview.Status.PENDING).ifPresent(p -> {
             if ("READY".equals(node.path("status").asString())) {
                 p.complete(OptimizationPreview.Status.READY, json.writeValueAsString(node.path("result")), null);
-                destinations.suggestHints(p.getTripId(), node.path("result").path("hints").valueStream().map(h -> new DestinationService.Hint(
-                    UUID.fromString(h.path("id").asString()), time(h.path("visitAfter")), time(h.path("visitBefore")),
-                    h.path("dayTrip").asBoolean())).toList());
             } else {
                 p.complete(OptimizationPreview.Status.FAILED, null, node.path("error").asString("The optimizer failed."));
             }
@@ -123,9 +131,11 @@ public class OptimizeService {
         return n.isNull() || n.isMissingNode() ? null : LocalTime.parse(n.asString());
     }
 
-    @Transactional(readOnly = true)
+    /** A preview past its deadline is settled as failed here, so the page stops waiting and offers Try again. */
+    @Transactional
     public OptimizationPreview get(UUID userId, UUID tripId, UUID previewId) {
         access.require(tripId, userId, TripRole.VIEWER);
+        previews.expire(previewId, tripId, "The optimizer didn't answer. Try again.", Instant.now().minus(PENDING_DEADLINE));
         return find(tripId, previewId);
     }
 
@@ -162,8 +172,11 @@ public class OptimizeService {
             i.path("dayIndex").isNull() ? null : i.path("dayIndex").asInt(),
             i.path("position").isNull() ? null : i.path("position").asInt(),
             time(i.path("startTime")))).toList();
+        List<DestinationService.Hint> hints = result.path("hints").valueStream().map(h -> new DestinationService.Hint(
+            UUID.fromString(h.path("id").asString()), time(h.path("visitAfter")), time(h.path("visitBefore")),
+            h.path("dayTrip").asBoolean())).toList();
         String mode = json.readTree(p.getRequest()).path("mode").asString().toLowerCase();
-        destinations.applyPlan(userId, tripId, items, "applied the optimizer (%s pace): %d of %d places scheduled"
+        destinations.applyPlan(userId, tripId, items, hints, "applied the optimizer (%s pace): %d of %d places scheduled"
             .formatted(mode, result.path("scheduled").asInt(), result.path("total").asInt()));
         p.setStatus(OptimizationPreview.Status.APPLIED);
     }
@@ -172,6 +185,9 @@ public class OptimizeService {
     public void discard(UUID userId, UUID tripId, UUID previewId) {
         access.require(tripId, userId, TripRole.EDITOR);
         OptimizationPreview p = find(tripId, previewId);
+        if (p.getStatus() == OptimizationPreview.Status.APPLIED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This preview was already applied; undo it from Activity instead");
+        }
         if (p.getStatus() == OptimizationPreview.Status.PENDING || p.getStatus() == OptimizationPreview.Status.READY) {
             p.setStatus(OptimizationPreview.Status.DISCARDED);
         }

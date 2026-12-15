@@ -2,8 +2,9 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Route } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
-import { dest, json, mockApi, renderAt, trip } from '../test-utils'
+import { dest, entry, json, mockApi, renderAt, trip } from '../test-utils'
 import { TripPage } from './TripPage'
+import { addressLabel } from './DayCard'
 
 vi.mock('../map/TripMap', () => ({
   TripMap: ({ onSelect, days }: { onSelect: (id: string) => void; days: { stops: { id: string; name: string }[] }[] }) => (
@@ -24,7 +25,7 @@ const stops = [
   dest('Nikko', 2, 1, { dayTrip: true }),
 ]
 
-function api(over: Partial<Parameters<typeof trip>[0]> = {}) {
+function api(over: Partial<Parameters<typeof trip>[0]> = {}, extra: Parameters<typeof mockApi>[0] = {}) {
   return mockApi({
     'GET /api/trips/t1': () => json(200, trip(over)),
     'GET /api/trips/t1/destinations': () => json(200, stops),
@@ -33,6 +34,7 @@ function api(over: Partial<Parameters<typeof trip>[0]> = {}) {
     'PUT /api/trips/t1/destinations/Cat Street': (b) => json(200, b),
     'PUT /api/trips/t1/destinations/Golden Gai': (b) => json(200, b),
     'DELETE /api/trips/t1/destinations/Cat Street': () => new Response(null, { status: 204 }),
+    ...extra,
   })
 }
 
@@ -71,7 +73,7 @@ it('reorders a day with the move buttons', async () => {
   const calls = api()
   renderAt('/trips/t1', routes)
   await userEvent.click(await screen.findByRole('button', { name: 'Move Meiji Jingu down' }))
-  await waitFor(() => expect(calls.find((c) => c.url.endsWith('/order'))?.body).toEqual({ ids: ['Cat Street', 'Meiji Jingu'] }))
+  await waitFor(() => expect(calls.find((c) => c.url.endsWith('/order'))?.body).toEqual({ ids: ['Cat Street', 'Meiji Jingu'], expected: ['Meiji Jingu', 'Cat Street'] }))
   expect(screen.getByRole('button', { name: 'Move Meiji Jingu up' })).toBeDisabled()
 })
 
@@ -115,7 +117,32 @@ it('edits, locks and removes a stop', async () => {
 
   await userEvent.click(within(day1).getAllByRole('button', { name: 'Edit' })[1])
   await userEvent.click(screen.getByRole('button', { name: 'Remove' }))
-  await waitFor(() => expect(calls.some((c) => c.method === 'DELETE')).toBe(true))
+  expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
+  await userEvent.click(screen.getByRole('button', { name: 'Yes, remove' }))
+  await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.url.endsWith('Cat Street?version=0'))).toBe(true))
+})
+
+it('keeps the place and offers the latest when removal hits a 409', async () => {
+  const calls = api({}, { 'DELETE /api/trips/t1/destinations/Cat Street': () => json(409, { detail: 'stale' }) })
+  renderAt('/trips/t1', routes)
+  const day1 = await screen.findByRole('article', { name: 'Day 1' })
+  await userEvent.click(within(day1).getAllByRole('button', { name: 'Edit' })[1])
+  await userEvent.click(screen.getByRole('button', { name: 'Remove' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Yes, remove' }))
+  expect(await screen.findByText(/This place changed while you were editing/)).toBeInTheDocument()
+  const gets = () => calls.filter((c) => c.url === '/api/trips/t1/destinations' && c.method === 'GET').length
+  const before = gets()
+  await userEvent.click(screen.getByRole('button', { name: 'Review latest' }))
+  await waitFor(() => expect(gets()).toBeGreaterThan(before))
+  await waitFor(() => expect(screen.queryByText(/This place changed/)).not.toBeInTheDocument())
+  expect(screen.getByLabelText('Name')).toHaveValue('Cat Street')
+})
+
+it('shows a recovery message when a reorder is stale', async () => {
+  api({}, { 'PUT /api/trips/t1/days/0/order': () => json(409, { detail: 'stale' }) })
+  renderAt('/trips/t1', routes)
+  await userEvent.click(await screen.findByRole('button', { name: 'Move Meiji Jingu down' }))
+  expect(await screen.findByText('Someone else reordered this day. Showing the latest.')).toBeInTheDocument()
 })
 
 it('viewers get a read-only plan', async () => {
@@ -144,6 +171,20 @@ it('destinations tab filters and schedules ideas', async () => {
   expect(cat.closest('li')).toHaveStyle({ '--c': '#14A098' })
   await userEvent.click(screen.getByRole('button', { name: /Add Destination/ }))
   expect(screen.getByLabelText('Day')).toHaveValue('')
+})
+
+it('shows a failed day assignment on its row, with Retry for the chosen day', async () => {
+  let tries = 0
+  const calls = api({}, { 'PUT /api/trips/t1/destinations/Golden Gai': (b) => (tries++ ? json(200, b) : json(500, { detail: 'Network hiccup' })) })
+  renderAt('/trips/t1/destinations', routes)
+  const pick = await screen.findByLabelText('Add Golden Gai to day')
+  await userEvent.selectOptions(pick, '1')
+  const row = pick.closest('li')!
+  expect(await within(row).findByRole('alert')).toHaveTextContent('Network hiccup')
+  expect(pick).toHaveValue('1')
+  await userEvent.click(within(row).getByRole('button', { name: 'Retry' }))
+  await waitFor(() => expect(within(row).queryByRole('alert')).not.toBeInTheDocument())
+  expect(calls.filter((c) => c.method === 'PUT').map((c) => (c.body as { dayIndex: number }).dayIndex)).toEqual([1, 1])
 })
 
 it('fits every idea into days with one optimizer run', async () => {
@@ -215,4 +256,131 @@ it('marks places without a map location and lets you place them from the edit di
   await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body)
     .toMatchObject({ lat: 35.32, lng: 139.55, address: 'Kanagawa, Japan', providerId: 'osm:R1', dayIndex: 1 }))
+})
+
+const entries = [
+  entry('LAX → HND', 0, { kind: 'FLIGHT', startTime: '10:15:00', details: { from: 'LAX', to: 'HND', arrivesDay: 1, arrives: '15:20' } }),
+  entry('Vincent bday', 1),
+  entry('Dinner', 1, { kind: 'MEAL', position: 2, startTime: '19:00:00', details: { slot: 'DINNER', areas: ['Ebisu', 'Nakameguro'] } }),
+  entry('Check in hotel', 1, { kind: 'LODGING', position: 1, startTime: '15:00:00', details: { action: 'CHECK_IN', hotel: null } }),
+  entry('Something in between', 1, { kind: 'CHOICE', position: 3, details: { options: [
+    { label: 'Shibuya Sky', place: null }, { label: 'Pokemon Center', place: null }], resolved: false } }),
+  entry('Pack an adapter', null),
+]
+
+it('shows entries on day cards: notes first, then by time, with Choose on a choice', async () => {
+  const calls = api({}, {
+    'GET /api/trips/t1/entries': () => json(200, entries),
+    'POST /api/trips/t1/entries/Something in between/choose': () => json(200, dest('Pokemon Center', 1, 0)),
+  })
+  renderAt('/trips/t1', routes)
+  const day1 = await screen.findByRole('article', { name: 'Day 1' })
+  expect(within(day1).getByText('arrives Jun 11, 3:20 PM')).toBeInTheDocument()
+  // Day 2 had no stops; its entries still give it a full card.
+  const day2 = screen.getByRole('article', { name: 'Day 2' })
+  expect(within(day2).queryByText('Nothing planned yet.')).not.toBeInTheDocument()
+  const side = within(within(day2).getByRole('list', { name: 'Plans and notes' })).getAllByRole('listitem')
+  expect(side.map((r) => r.textContent)).toEqual([expect.stringContaining('Vincent bday'), expect.stringContaining('Something in between')])
+  const rows = within(within(day2).getByRole('list', { name: 'Day plan' })).getAllByRole('listitem')
+  expect(rows.map((r) => r.textContent)).toEqual([expect.stringContaining('Check in hotel'), expect.stringContaining('Ebisu or Nakameguro')])
+  expect(within(rows[0]).getByText('Check-in')).toBeInTheDocument()
+  expect(screen.getByRole('region', { name: 'Not on a day' })).toHaveTextContent('Pack an adapter')
+
+  await userEvent.click(within(day2).getByRole('button', { name: 'Choose Pokemon Center' }))
+  await waitFor(() => expect(calls.find((c) => c.url.endsWith('/choose'))?.body).toEqual({ option: 1 }))
+})
+
+it('edits and removes an entry, and viewers only read', async () => {
+  const calls = api({}, {
+    'GET /api/trips/t1/entries': () => json(200, entries),
+    'PUT /api/trips/t1/entries/Vincent bday': (b) => json(200, b),
+    'DELETE /api/trips/t1/entries/Vincent bday': () => new Response(null, { status: 204 }),
+  })
+  renderAt('/trips/t1', routes)
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit Vincent bday' }))
+  const title = screen.getByLabelText('Title')
+  await userEvent.clear(title)
+  await userEvent.type(title, "Vincent's birthday")
+  await userEvent.type(screen.getByLabelText('Time'), '19:00')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(calls.find((c) => c.method === 'PUT' && c.url.includes('/entries/'))?.body)
+    .toEqual({ version: 0, title: "Vincent's birthday", dayIndex: 1, startTime: '19:00' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit Vincent bday' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Remove' }))
+  await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.url.includes('/entries/Vincent bday?version=0'))).toBe(true))
+})
+
+it('viewers see entries without edit or choose buttons', async () => {
+  api({ role: 'VIEWER' }, { 'GET /api/trips/t1/entries': () => json(200, entries) })
+  renderAt('/trips/t1', routes)
+  const day2 = await screen.findByRole('article', { name: 'Day 2' })
+  expect(within(day2).getByText('Shibuya Sky')).toBeInTheDocument()
+  expect(within(day2).queryByRole('button', { name: /Choose|Edit/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Import' })).not.toBeInTheDocument()
+})
+
+it('after an import, opens on its first day with a toast whose Undo reverses it', async () => {
+  const calls = api({}, { 'POST /api/trips/t1/events/7/undo': () => new Response(null, { status: 204 }) })
+  const scroll = vi.fn()
+  Element.prototype.scrollIntoView = scroll
+  const imported = { tripId: 't1', firstDayIndex: 2, added: { places: 2, entries: 1 }, skipped: [{ name: 'Senso-ji', reason: 'Already in this trip' }], eventId: 7 }
+  renderAt({ pathname: '/trips/t1', state: { imported } }, routes)
+  const toast = await screen.findByText('Imported 2 places and 1 note. 1 place already in the trip was skipped.')
+  expect(screen.getByRole('article', { name: 'Day 3' })).toHaveAttribute('data-active', 'true')
+  expect(scroll).toHaveBeenCalled()
+  expect(screen.getByRole('link', { name: 'Import' })).toHaveAttribute('href', '/trips/t1/import')
+  await userEvent.click(within(toast.closest('.toast') as HTMLElement).getByRole('button', { name: 'Undo' }))
+  expect(await screen.findByText('Import undone.')).toBeInTheDocument()
+  // Its own event, straight away: no lookup that could pick up another import.
+  expect(calls.filter((c) => c.url.includes('/events')).map((c) => `${c.method} ${c.url}`)).toEqual(['POST /api/trips/t1/events/7/undo'])
+})
+
+it('offers Same day in the edit dialog', async () => {
+  const calls = api()
+  renderAt('/trips/t1', routes)
+  const day1 = await screen.findByRole('article', { name: 'Day 1' })
+  await userEvent.click(within(day1).getAllByRole('button', { name: 'Edit' })[0])
+  await userEvent.selectOptions(screen.getByLabelText('Flexibility'), 'Same day')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toMatchObject({ flexibility: 'SAME_DAY' }))
+})
+
+it('opens the assistant drawer from the Assistant button in the trip toolbar', async () => {
+  api()
+  renderAt('/trips/t1', routes)
+  expect(screen.queryByRole('button', { name: 'Ask AI' })).not.toBeInTheDocument()
+  const toolbar = (await screen.findByRole('button', { name: 'Add Destination' })).parentElement!
+  await userEvent.click(within(toolbar).getByRole('button', { name: 'Assistant' }))
+  expect(await screen.findByRole('dialog', { name: 'AI assistant' })).toBeInTheDocument()
+})
+
+it('shows the street, not just the house number, as a stop subtitle', async () => {
+  mockApi({
+    'GET /api/trips/t1': () => json(200, trip()),
+    'GET /api/trips/t1/destinations': () => json(200, [dest('Cafe', 0, 0, { address: '16, Example Street, Tokyo', durationMin: null })]),
+  })
+  renderAt('/trips/t1', routes)
+  expect(await screen.findByText('16 Example Street')).toBeInTheDocument()
+  expect(addressLabel('Harajuku, Tokyo')).toBe('Harajuku')
+  expect(addressLabel('16')).toBe('16')
+  expect(addressLabel(null)).toBeUndefined()
+})
+
+it('collapses the map on narrow screens and remembers the choice for the session', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
+  sessionStorage.clear()
+  api()
+  const first = renderAt('/trips/t1', routes)
+  expect(await screen.findByRole('button', { name: 'marker Meiji Jingu' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Hide map' }))
+  expect(screen.queryByRole('button', { name: 'marker Meiji Jingu' })).not.toBeInTheDocument()
+  expect(screen.getByRole('group', { name: 'Show day on map' })).toBeInTheDocument()
+  expect(sessionStorage.getItem('tp-map-hidden')).toBe('1')
+  first.unmount()
+  renderAt('/trips/t1', routes)
+  expect(await screen.findByRole('button', { name: 'Show map' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'marker Meiji Jingu' })).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Show map' }))
+  expect(await screen.findByRole('button', { name: 'marker Meiji Jingu' })).toBeInTheDocument()
+  expect(sessionStorage.getItem('tp-map-hidden')).toBe('0')
 })

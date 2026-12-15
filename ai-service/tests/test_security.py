@@ -2,31 +2,12 @@ import time
 
 import jwt
 import pytest
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 
 from app.main import app
+from tests.conftest import keypair
 
 client = TestClient(app)
-
-
-def keypair():
-    priv = ec.generate_private_key(ec.SECP256R1())
-    pub = priv.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
-    return priv, pub.decode()
-
-
-@pytest.fixture
-def signer(monkeypatch):
-    priv, pub = keypair()
-    monkeypatch.setenv("INTERNAL_JWT_PUBLIC_KEY", pub)
-
-    def sign(**overrides):
-        claims = {"iss": "core-api", "aud": "ai-service", "exp": int(time.time()) + 60} | overrides
-        return {"Authorization": "Bearer " + jwt.encode(claims, priv, algorithm="ES256")}
-
-    return sign
 
 
 def test_health_is_public():
@@ -101,11 +82,27 @@ def test_pasted_keys_are_repaired(signer, monkeypatch):
         assert client.get("/internal/ping", headers=signer()).status_code == 200
 
 
-def test_unreadable_pinned_key_is_reported_at_startup(monkeypatch, caplog):
+def test_unreadable_pinned_key_fails_startup(monkeypatch):
     from app.security import check_configured_key
     monkeypatch.setenv("INTERNAL_JWT_PUBLIC_KEY", "not a key")
+    with pytest.raises(RuntimeError, match="not a readable public key") as e:
+        check_configured_key()
+    assert "not a key" not in str(e.value)
+
+
+def test_pinned_key_must_be_p256(monkeypatch):
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec, rsa
+
+    from app.security import check_configured_key
+    pem = lambda k: k.public_key().public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode()
+    for bad in (rsa.generate_private_key(65537, 2048), ec.generate_private_key(ec.SECP384R1())):
+        monkeypatch.setenv("INTERNAL_JWT_PUBLIC_KEY", pem(bad))
+        with pytest.raises(RuntimeError, match="P-256"):
+            check_configured_key()
+    monkeypatch.setenv("INTERNAL_JWT_PUBLIC_KEY", pem(ec.generate_private_key(ec.SECP256R1())))
     check_configured_key()
-    assert "not a readable public key" in caplog.text
 
 
 def test_api_description_is_not_published():

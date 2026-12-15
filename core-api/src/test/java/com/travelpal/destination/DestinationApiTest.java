@@ -9,10 +9,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.travelpal.IntegrationTest;
+import java.time.LocalTime;
+import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
 class DestinationApiTest extends IntegrationTest {
+    @Autowired
+    DestinationService service;
     Login who;
     String base;
 
@@ -67,6 +73,14 @@ class DestinationApiTest extends IntegrationTest {
     }
 
     @Test
+    void aVersionedDeleteKeepsAPlaceChangedSince() throws Exception {
+        String a = add("A", "0");
+        mvc.perform(json(put(base + "/destinations/" + a), who, "{\"name\":\"A2\",\"version\":0}")).andExpect(status().isOk());
+        mvc.perform(auth(delete(base + "/destinations/" + a + "?version=0"), who)).andExpect(status().isConflict());
+        mvc.perform(auth(delete(base + "/destinations/" + a + "?version=1"), who)).andExpect(status().isNoContent());
+    }
+
+    @Test
     void travelersCanSetBestTimesAndDayTrips() throws Exception {
         String id = read(mvc.perform(json(post(base + "/destinations"), who,
                 "{\"name\":\"Golden Gai\",\"visitAfter\":\"20:00\",\"visitBefore\":\"23:30\"}"))
@@ -91,10 +105,22 @@ class DestinationApiTest extends IntegrationTest {
         String a = add("A", "0");
         String b = add("B", "0");
         String c = add("C", "1");
-        mvc.perform(json(put(base + "/days/0/order"), who, "{\"ids\":[\"%s\",\"%s\"]}".formatted(b, a)))
+        mvc.perform(json(put(base + "/days/0/order"), who, "{\"ids\":[\"%s\",\"%s\"],\"expected\":[\"%s\",\"%s\"]}".formatted(b, a, a, b)))
             .andExpect(status().isOk()).andExpect(jsonPath("$[0].name").value("B")).andExpect(jsonPath("$[1].position").value(1));
-        mvc.perform(json(put(base + "/days/0/order"), who, "{\"ids\":[\"%s\",\"%s\"]}".formatted(b, c))).andExpect(status().isConflict());
-        mvc.perform(json(put(base + "/days/0/order"), who, "{\"ids\":[\"%s\"]}".formatted(b))).andExpect(status().isConflict());
+        mvc.perform(json(put(base + "/days/0/order"), who, "{\"ids\":[\"%s\",\"%s\"],\"expected\":[\"%s\",\"%s\"]}".formatted(b, c, b, a))).andExpect(status().isConflict());
+        mvc.perform(json(put(base + "/days/0/order"), who, "{\"ids\":[\"%s\"],\"expected\":[\"%s\",\"%s\"]}".formatted(b, b, a))).andExpect(status().isConflict());
+    }
+
+    @Test
+    void reorderWithStaleExpectedOrderIsRejected() throws Exception {
+        String a = add("A", "0");
+        String b = add("B", "0");
+        String stale = "{\"ids\":[\"%s\",\"%s\"],\"expected\":[\"%s\",\"%s\"]}";
+        mvc.perform(json(put(base + "/days/0/order"), who, stale.formatted(b, a, a, b))).andExpect(status().isOk());
+        // a second client still believes the order is a, b
+        mvc.perform(json(put(base + "/days/0/order"), who, stale.formatted(b, a, a, b))).andExpect(status().isConflict());
+        mvc.perform(auth(get(base + "/destinations"), who)).andExpect(jsonPath("$[0].name").value("B"));
+        mvc.perform(json(put(base + "/days/0/order"), who, "{\"ids\":[\"%s\",\"%s\"]}".formatted(a, b))).andExpect(status().isBadRequest());
     }
 
     @Test
@@ -111,6 +137,19 @@ class DestinationApiTest extends IntegrationTest {
         mvc.perform(json(put(base), who, "{\"name\":\"T\",\"startDate\":\"2027-06-10\",\"endDate\":\"2027-06-11\"}")).andExpect(status().isOk());
         mvc.perform(auth(get(base + "/destinations"), who)).andExpect(jsonPath("$[0].id").value(late))
             .andExpect(jsonPath("$[0].dayIndex").doesNotExist());
+    }
+
+    @Test
+    void sameDayFlexibilityRoundTripsAndAPlanNeverMovesItToAnotherDay() throws Exception {
+        String id = read(mvc.perform(json(post(base + "/destinations"), who, "{\"name\":\"Senso-ji\",\"dayIndex\":1,\"flexibility\":\"SAME_DAY\"}"))
+            .andExpect(jsonPath("$.flexibility").value("SAME_DAY")).andReturn(), "$.id");
+        mvc.perform(auth(get(base + "/destinations"), who)).andExpect(jsonPath("$[0].flexibility").value("SAME_DAY"));
+        UUID trip = UUID.fromString(base.substring("/api/trips/".length()));
+        UUID dest = UUID.fromString(id);
+        service.applyPlan(who.userId(), trip, List.of(new DestinationService.PlanItem(dest, 0, 0, LocalTime.of(9, 0))), List.of(), "moved");
+        mvc.perform(auth(get(base + "/destinations"), who)).andExpect(jsonPath("$[0].dayIndex").value(1));
+        service.applyPlan(who.userId(), trip, List.of(new DestinationService.PlanItem(dest, 1, 0, LocalTime.of(11, 0))), List.of(), "retimed");
+        mvc.perform(auth(get(base + "/destinations"), who)).andExpect(jsonPath("$[0].startTime").value("11:00:00"));
     }
 
     @Test

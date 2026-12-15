@@ -35,7 +35,7 @@ function Detail({ trip, p, onStatus }: { trip: Trip; p: Proposal; onStatus: (s: 
   const act = useMutation({
     mutationFn: (path: string) => api<Proposal>(`/api/trips/${trip.id}/proposals/${p.id}/${path}`, { method: 'POST' }),
     onSuccess: (fresh) => {
-      qc.setQueryData(['proposal', p.id], fresh)
+      qc.setQueryData(['proposals', trip.id, 'detail', p.id], fresh)
       qc.invalidateQueries({ queryKey: ['proposals', trip.id] })
       qc.invalidateQueries({ queryKey: ['destinations', trip.id] })
       onStatus(fresh.status)
@@ -44,7 +44,7 @@ function Detail({ trip, p, onStatus }: { trip: Trip; p: Proposal; onStatus: (s: 
   const post = useMutation({
     mutationFn: (body: string) => api<Proposal>(`/api/trips/${trip.id}/proposals/${p.id}/comments`, { method: 'POST', body: { body } }),
     onSuccess: (fresh) => {
-      qc.setQueryData(['proposal', p.id], fresh)
+      qc.setQueryData(['proposals', trip.id, 'detail', p.id], fresh)
       setComment('')
     },
   })
@@ -225,7 +225,7 @@ export function SuggestionsTab({ trip, destinations }: { trip: Trip; destination
   const shown = list.data?.pages.flat() ?? []
   const selectedId = proposalId ?? shown[0]?.id
   const detail = useQuery({
-    queryKey: ['proposal', selectedId],
+    queryKey: ['proposals', trip.id, 'detail', selectedId],
     queryFn: () => api<Proposal>(`/api/trips/${trip.id}/proposals/${selectedId}`),
     enabled: !!selectedId,
   })

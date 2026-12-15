@@ -124,9 +124,11 @@ dialog input, dialog select, dialog textarea { min-width: 0; }
 .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 
 .assistant { position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 100vw); background: var(--surface); border-left: 1px solid var(--line); display: flex; flex-direction: column; z-index: 20; box-shadow: -12px 0 40px rgba(28,36,48,.12); }
+/* It's a <dialog>: undo the centered-dialog defaults so it stays a full-height panel on the right. */
+.assistant { margin: 0; left: auto; height: auto; max-width: none; max-height: none; padding: 0; border: 0; border-radius: 0; color: var(--ink); }
+.assistant:not([open]) { display: none; }
 .bubble-user { max-width: 86%; background: var(--accent-tint); border-radius: 18px 18px 4px 18px; padding: 12px 14px; font-size: 14px; line-height: 1.5; white-space: pre-wrap; }
 .bubble-ai { max-width: 92%; background: var(--bg); border-radius: 18px 18px 18px 4px; padding: 12px 14px; font-size: 14px; line-height: 1.55; white-space: pre-wrap; }
-.ask-ai { position: fixed; right: 32px; bottom: 28px; min-height: 52px; padding: 0 22px 0 18px; font-size: 15px; box-shadow: 0 8px 24px rgba(28,36,48,.22); z-index: 10; }
 
 @media (max-width: 1100px) {
   /* Narrow: the map sits above the days and stays pinned under the header, so the day picker is always in reach. */
@@ -140,7 +142,6 @@ dialog input, dialog select, dialog textarea { min-width: 0; }
   .stop-main { flex-basis: calc(100% - 110px); }
   .stop-actions { width: 100%; justify-content: flex-end; }
   .assistant { top: 10vh; border-radius: 22px 22px 0 0; border-left: 0; }
-  .ask-ai { right: 16px; bottom: 16px; }
   .optimize-page { padding: 20px 16px 40px !important; }
   /* Phones: the full header would eat the screen; only the map and its day picker stay pinned. */
   .trip-head { position: static; }
@@ -156,7 +157,6 @@ dialog input, dialog select, dialog textarea { min-width: 0; }
 .btn { overflow: hidden; transition: transform .3s var(--spring), box-shadow .3s var(--ease), background .2s, border-color .2s, color .2s; }
 .btn:not(:disabled):hover { transform: translateY(-1px); border-color: #C9C4B8; }
 .btn:not(:disabled):active { transform: scale(.97); transition-duration: .1s; }
-.btn-primary:not(.ask-ai) { position: relative; }
 .btn-primary { box-shadow: 0 4px 12px rgba(14, 124, 116, .25), inset 0 1px 0 rgba(255, 255, 255, .18); }
 .btn-primary:not(:disabled):hover { border-color: var(--accent-ink); box-shadow: 0 8px 20px rgba(14, 124, 116, .32), inset 0 1px 0 rgba(255, 255, 255, .18); }
 .btn-primary::after { content: ''; position: absolute; top: 0; bottom: 0; width: 40%; left: -60%; transform: skewX(-20deg); pointer-events: none;
@@ -211,14 +211,12 @@ button.avatar:hover { transform: scale(1.1); }
 .segmented button:active { transform: scale(.95); }
 .day-chip { transition: background .2s, color .2s, transform .25s var(--spring); }
 .day-chip:hover { transform: translateY(-1px); }
-.ask-ai .sparkle-icon, .ask-ai svg { transition: transform .5s var(--spring); }
-.ask-ai:hover svg { transform: rotate(20deg) scale(1.15); }
 
 /* Dialogs and drawers arrive instead of appearing */
 dialog[open] { animation: pop-in .35s var(--spring); }
 dialog::backdrop { backdrop-filter: blur(3px); animation: fade-in .25s ease-out; }
-.assistant { animation: slide-in .4s var(--ease); }
-@media (max-width: 640px) { .assistant { animation-name: slide-up; } }
+.assistant[open] { animation: slide-in .4s var(--ease); }
+@media (max-width: 640px) { .assistant[open] { animation-name: slide-up; } }
 
 /* Screens fade up on arrival */
 main.page, .workspace, .optimize-page { animation: rise .5s var(--ease) both; }
@@ -294,3 +292,108 @@ main.page, .workspace, .optimize-page { animation: rise .5s var(--ease) both; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
 }
+
+/* ---------- Itinerary entries and import ---------- */
+.entry { background: var(--soft); }
+.entry-icon { width: 28px; flex: none; text-align: center; font-size: 18px; }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 30; display: flex; align-items: center; gap: 12px;
+  max-width: calc(100vw - 32px); padding: 8px 8px 8px 18px; border-radius: 16px; background: var(--ink); color: #fff; font-size: 14px;
+  font-weight: 600; box-shadow: var(--shadow-lg); }
+.toast .icon-btn { color: #fff; font-size: 22px; }
+.import-day { padding: 18px 20px; }
+.import-row { align-items: flex-start; flex-wrap: wrap; scroll-margin-top: 24px; }
+.import-row:focus { outline: 2px solid var(--accent); }
+.import-row .row input, .import-row .row select { min-height: 40px; border: 1.5px solid var(--line-2); border-radius: 10px; padding: 4px 10px;
+  font-size: 14px; background: var(--surface); color: var(--ink); min-width: 0; }
+.import-row .title-input { flex: 1 1 200px; font-weight: 700; }
+.issues li a { color: var(--warn-ink); font-weight: 600; }
+.source { white-space: pre-wrap; font: 13px/1.5 ui-monospace, monospace; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 10px; padding: 8px 10px; margin: 8px 0 0; }
+@media (max-width: 640px) {
+  .page.import-page { padding: 24px 16px 80px; }
+  .import-row .title-input { flex-basis: 100%; }
+}
+
+/* optimize review */
+.review-summary { margin: 16px 0 12px; font-size: 14px; color: var(--ink-2); }
+.review-tabs { display: inline-flex; gap: 4px; margin-bottom: 8px; border-bottom: 1px solid var(--line); width: 100%; }
+.review-tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 12px; margin-bottom: -1px; font-size: 14px; font-weight: 600; color: var(--muted); cursor: pointer; }
+.review-tabs button[aria-pressed='true'] { color: var(--ink); border-bottom-color: var(--accent); }
+.review-changes { margin-top: 4px; }
+.review-group { margin-top: 20px; }
+.review-group h2 { font-size: 13px; font-weight: 700; color: var(--ink-2); display: flex; align-items: center; gap: 8px; margin: 0 0 4px; }
+.review-group h2 .muted { font-weight: 500; }
+.review-group ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.review-group li { display: flex; align-items: baseline; gap: 12px; padding: 9px 2px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.review-time { width: 44px; flex: none; font-variant-numeric: tabular-nums; color: var(--muted); }
+.review-name { flex: 1; min-width: 0; font-weight: 600; }
+.review-delta { color: var(--ink-2); font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
+.review-notes { margin-top: 24px; font-size: 13px; color: var(--muted); }
+.review-notes p { margin: 0 0 6px; }
+.review-note-verified, .review-note-unsure, .review-note-suggestion { font-size: 11px; font-weight: 600; letter-spacing: .04em; margin-right: 4px; }
+.review-note-unsure { color: var(--warn-ink); }
+/* In flow at the end of the page, so it reserves its own space and never covers the last row. */
+.review-bar { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line); }
+@media (max-width: 640px) {
+  .review-group li { flex-wrap: wrap; }
+  .review-delta { flex-basis: 100%; text-align: left; }
+  .review-time + .review-name + .review-delta { flex-basis: auto; }
+  .review-bar { flex-wrap: wrap; }
+  .review-bar .btn-primary { flex: 1 1 100%; order: -1; }
+  .review-bar .btn:not(.btn-primary) { flex: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .review-tabs button { transition: none; } }
+/* cities */
+.cities-list { list-style: none; margin: 0; padding: 0; }
+.cities-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.cities-name { flex: 1; font-weight: 600; }
+.cities-form { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; }
+
+/* ---------- Trip page: header, tabs, map toggle, compact stops ---------- */
+.trip-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "brand actions me" "meta actions me"; align-items: center; gap: 4px 16px; }
+.trip-brand { grid-area: brand; display: flex; align-items: center; gap: 14px; min-width: 0; }
+.trip-meta { grid-area: meta; margin: 0; font-size: 14px; font-weight: 500; display: flex; align-items: center; flex-wrap: wrap; white-space: pre; }
+.trip-meta svg { vertical-align: -1px; }
+.trip-actions { grid-area: actions; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.trip-bar .me-link { grid-area: me; }
+.map-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.map-bar .day-picker, .map-bar [role='group'] { flex: 1 1 auto; min-width: 0; }
+.map-toggle { display: none; flex: none; }
+.tabs { position: relative; }
+.tabs a { flex: none; scroll-margin-inline: 24px; }
+
+@media (max-width: 1100px) {
+  .map-toggle { display: inline-flex; }
+}
+@media (max-width: 640px) {
+  .trip-bar { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "brand me" "meta meta" "actions actions"; padding-bottom: 4px; }
+  .trip-brand h1 { font-size: 20px !important; overflow-wrap: anywhere; }
+  .trip-bar .me-link span:last-child { display: none; }
+  .trip-bar .me-link { padding: 3px; }
+  .trip-actions { gap: 8px; }
+  .trip-actions .btn { padding: 0 14px; }
+  .trip-actions > div:last-child { margin-left: auto; }
+  /* Tabs scroll sideways; a soft edge shows there is more until the end is reached. */
+  .tabs { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
+  .tabs[data-end='true'] { -webkit-mask-image: none; mask-image: none; }
+  /* Stops: a single line of text with a compact trailing cluster instead of a second row of buttons. */
+  .stop { flex-wrap: nowrap; gap: 8px; padding: 6px 4px 6px 8px; }
+  .stop > span:nth-child(2) { width: 44px !important; font-size: 13px !important; }
+  .stop-main { flex: 1 1 0; flex-basis: 0; }
+  .stop-actions { width: auto; gap: 0; }
+  .stop-actions .btn-soft { display: none; }
+  .stop-actions .icon-btn { width: 44px; height: 44px; }
+  .stop[data-selected='true'] .stop-actions .btn-soft { display: inline-flex; }
+  .stop[data-selected='true'] { flex-wrap: wrap; }
+  .stop[data-selected='true'] .stop-actions { width: 100%; justify-content: flex-end; }
+}
+
+/* Safe areas: notches and home indicators never cover content, and the page ends with room to spare. */
+.workspace { padding-left: max(32px, env(safe-area-inset-left)); padding-right: max(32px, env(safe-area-inset-right)); padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
+.topbar-inner { padding-left: max(32px, env(safe-area-inset-left)); padding-right: max(32px, env(safe-area-inset-right)); }
+@media (max-width: 640px) {
+  .workspace { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
+  .topbar-inner { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
+  .assistant { padding-bottom: env(safe-area-inset-bottom); }
+}
+.toast { bottom: calc(24px + env(safe-area-inset-bottom)); }

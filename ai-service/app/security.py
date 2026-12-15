@@ -10,6 +10,7 @@ from functools import lru_cache
 
 import jwt
 from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import Header, HTTPException
 
 log = logging.getLogger(__name__)
@@ -37,12 +38,14 @@ def normalize_pem(value: str) -> str:
 
 
 def check_configured_key() -> None:
-    """Fail loudly at startup if the pinned key can't be read, instead of rejecting every call later."""
+    """Refuse to start if the pinned key can't be read, instead of rejecting every call later."""
     if raw := os.environ.get("INTERNAL_JWT_PUBLIC_KEY"):
         try:
-            serialization.load_pem_public_key(normalize_pem(raw).encode())
+            key = serialization.load_pem_public_key(normalize_pem(raw).encode())
         except ValueError:
-            log.error("INTERNAL_JWT_PUBLIC_KEY is not a readable public key; every internal call will be rejected")
+            raise RuntimeError("INTERNAL_JWT_PUBLIC_KEY is set but is not a readable public key") from None
+        if not (isinstance(key, ec.EllipticCurvePublicKey) and isinstance(key.curve, ec.SECP256R1)):
+            raise RuntimeError("INTERNAL_JWT_PUBLIC_KEY must be an ES256 (P-256) public key")
 
 
 def verification_key(token: str):

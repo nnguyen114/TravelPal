@@ -1,0 +1,6 @@
+.map-marker { transition: transform .15s, opacity .15s; }
+.map-marker.is-dimmed { opacity: .35; }
+.map-marker.is-selected { border-color: #FFD66B; transform: scale(1.2); }
+.map-recenter { position: absolute; top: 10px; right: 50px; z-index: 3; padding: 6px 10px; font-size: 12px; font-weight: 600; background: #fff; border: 1px solid rgba(0,0,0,.2); border-radius: 6px; box-shadow: 0 1px 3px rgba(0,0,0,.2); color: inherit; cursor: pointer; }
+.map-failed { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; text-align: center; font-size: 14px; color: var(--muted, #667); }
+@media (prefers-reduced-motion: reduce) { .map-marker { transition: none; } }

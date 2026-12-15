@@ -2,112 +2,129 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { api } from '../api'
-import { PaceSwitch, useOptimize } from '../optimize'
+import { CHANGE_KINDS, diffPlan, PaceSwitch, useOptimize } from '../optimize'
+import type { DiffEntry, Slot } from '../optimize'
 import { canEdit, cityForDay, dayColor, dayDate, formatDay } from '../trip'
 import type { Destination, PlanResult, Preview, Trip } from '../types'
 
-const TAG = {
-  moved: { label: 'Moved', bg: '#EEF8F6', ink: '#0A5F59' },
-  added: { label: 'Added', bg: '#F4F2FE', ink: '#4B3FB8' },
-  locked: { label: 'Locked', bg: '#FFF8E6', ink: '#7A4F00' },
-  none: { label: '', bg: '#FAF9F6', ink: '#5B6472' },
-}
 const NOTE = {
-  suggestion: { label: 'SUGGESTION', bg: '#E2F3F0', ink: '#0A5F59' },
-  verified: { label: 'VERIFIED', bg: '#ECEAFD', ink: '#4B3FB8' },
-  unsure: { label: 'UNSURE', bg: '#FFF1CC', ink: '#7A4F00' },
+  suggestion: 'Suggestion',
+  verified: 'VERIFIED',
+  unsure: 'UNSURE',
 }
 
-function Ring({ done, total }: { done: number; total: number }) {
-  const c = 2 * Math.PI * 26
-  const filled = total ? (done / total) * c : 0
-  return (
-    <svg width="64" height="64" viewBox="0 0 64 64" role="img" aria-label={`${Math.round(total ? (done / total) * 100 : 0)} percent scheduled`}>
-      <circle cx="32" cy="32" r="26" fill="none" stroke="#EDEBE4" strokeWidth="8" />
-      <circle cx="32" cy="32" r="26" fill="none" stroke="#14A098" strokeWidth="8" strokeLinecap="round"
-        strokeDasharray={`${filled} ${c}`} transform="rotate(-90 32 32)" />
-    </svg>
-  )
-}
+const slot = (s: Slot) => (s.day === null ? 'Not scheduled' : `Day ${s.day + 1}${s.time ? `, ${s.time}` : ''}`)
+const change = (e: DiffEntry) =>
+  e.kind === 'order' ? `Day ${(e.to.day ?? 0) + 1}, stop ${(e.from.rank ?? 0) + 1} → ${(e.to.rank ?? 0) + 1}`
+    : e.kind === 'new' ? `Now ${slot(e.to)}` : `${slot(e.from)} → ${slot(e.to)}`
 
-function Plan({ trip, preview, result, destinations }: { trip: Trip; preview: Preview; result: PlanResult; destinations: Destination[] }) {
+function Plan({ trip, preview, result, destinations, changes, entries }:
+  { trip: Trip; preview: Preview; result: PlanResult; destinations: Destination[]; changes: DiffEntry[]; entries: DiffEntry[] }) {
+  const [full, setFull] = useState(false)
   const byId = new Map(destinations.map((d) => [d.id, d]))
-  const tag = (id: string) =>
-    result.keptLocked.includes(id) ? TAG.locked : result.added.includes(id) ? TAG.added : result.moved.includes(id) ? TAG.moved : TAG.none
-  const days = Array.from({ length: trip.dayCount }, (_, i) =>
+  const scheduled = entries.filter((e) => e.to.day !== null).length
+  const count = (k: DiffEntry['kind']) => entries.filter((e) => e.kind === k).length
+  const unscheduled = entries.filter((e) => e.to.day === null)
+  const leftOut = unscheduled.filter((e) => !e.review) // flagged ones are listed once, under Needs review
+  const review = entries.filter((e) => e.review)
+  const removed = changes.filter((e) => e.kind === 'removed')
+  const summary = [`${scheduled} of ${entries.length} scheduled`, `${count('moved')} moved`,
+    count('time') ? `${count('time')} retimed` : '', count('order') ? `${count('order')} reordered` : '',
+    `${count('new')} newly scheduled`, removed.length ? `${removed.length} removed from days` : '', `${unscheduled.length} unscheduled`, review.length ? `${review.length} need review` : '']
+    .filter(Boolean).join(' · ')
+  const dayCount = trip.dayCount
+  const groups = Array.from({ length: dayCount }, (_, i) => changes.filter((e) => e.to.day === i)).map((list, i) => ({ i, list })).filter((g) => g.list.length)
+  const days = Array.from({ length: dayCount }, (_, i) =>
     result.items.filter((it) => it.dayIndex === i).sort((a, b) => (a.position ?? 0) - (b.position ?? 0)))
   const scope = preview.request.scope === 'DAY' ? [preview.request.dayIndex!] : days.map((_, i) => i)
-  const review = new Map(result.needsReview.map((n) => [n.id, n.reason]))
-  const leftOut = [...result.unscheduled, ...result.needsReview.map((n) => n.id).filter((id) => !result.unscheduled.includes(id))]
+  const kind = new Map(entries.map((e) => [e.id, e]))
 
   return (
     <>
-      <div className="card" style={{ marginTop: 22, padding: '20px 22px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 24 }}>
-        <Ring done={result.scheduled} total={result.total} />
-        <div style={{ flex: 1, minWidth: 220 }}>
-          <div style={{ fontSize: 20, fontWeight: 800 }}>{result.scheduled} of {result.total} destinations scheduled</div>
-          <div style={{ fontSize: 14, color: 'var(--ink-2)', marginTop: 4 }}>
-            {result.unscheduled.length
-              ? `${result.unscheduled.length} could not fit. They stay in Unscheduled.`
-              : 'Everything fits.'}
-          </div>
-        </div>
-        <div className="row" style={{ gap: 8 }}>
-          <span className="pill" style={{ background: '#E2F3F0', color: '#0A5F59', fontWeight: 700 }}>{result.moved.length} moved</span>
-          <span className="pill" style={{ background: '#ECEAFD', color: '#4B3FB8', fontWeight: 700 }}>{result.added.length} added</span>
-          <span className="pill" style={{ background: '#FFF1CC', color: '#7A4F00', fontWeight: 700 }}>{result.keptLocked.length} locked, kept</span>
-        </div>
+      <p className="review-summary">{summary}</p>
+      <div className="review-tabs" role="group" aria-label="View">
+        <button aria-pressed={!full} onClick={() => setFull(false)}>Changes ({changes.length})</button>
+        <button aria-pressed={full} onClick={() => setFull(true)}>Full itinerary</button>
       </div>
 
-      <section aria-label="Why this plan" className="card" style={{ marginTop: 16, padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <p style={{ margin: 0, fontSize: 15 }}>{result.explanation}</p>
-        {result.notes.map((n, i) => (
-          <div key={i} className="row" style={{ gap: 8, alignItems: 'flex-start', flexWrap: 'nowrap', fontSize: 14 }}>
-            <span style={{ flex: 'none', background: NOTE[n.kind].bg, color: NOTE[n.kind].ink, borderRadius: 6, padding: '2px 7px', fontSize: 11, fontWeight: 800, letterSpacing: '.04em' }}>
-              {NOTE[n.kind].label}
-            </span>
-            <span>{n.text}</span>
-          </div>
-        ))}
-      </section>
-
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16, marginTop: 16 }}>
-        {scope.map((i) => (
-          <article key={i} className="card" style={{ padding: 18 }} aria-label={`Day ${i + 1} preview`}>
-            <div className="row" style={{ gap: 10 }}>
-              <span className="dot" style={{ width: 12, height: 12, background: dayColor(i) }} aria-hidden="true" />
-              <h2 style={{ fontSize: 16, fontWeight: 800 }}>Day {i + 1}</h2>
-              <span className="muted" style={{ fontSize: 13 }}>{formatDay(dayDate(trip, i))} · {cityForDay(trip.cities, dayDate(trip, i))?.name}</span>
+      {!full && (
+        <section aria-label="Changes" className="review-changes">
+          {changes.length === 0 && <p className="muted">No stops would change.</p>}
+          {removed.length > 0 && (
+            <div className="review-group">
+              <h2>Removed from days</h2>
+              <ul>
+                {removed.map((e) => (
+                  <li key={e.id}><span className="review-name">{e.name}</span><span className="review-delta">{change(e)}</span></li>
+                ))}
+              </ul>
             </div>
-            <ol style={{ listStyle: 'none', margin: '14px 0 0', padding: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {days[i].length === 0 && <li className="muted" style={{ fontSize: 14 }}>Free day</li>}
-              {days[i].map((it) => {
-                const t = tag(it.id)
-                return (
-                  <li key={it.id} className="row" style={{ flexWrap: 'nowrap', gap: 10, padding: '8px 10px', borderRadius: 12, background: t.bg }}>
-                    <span style={{ width: 44, flex: 'none', fontSize: 13, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{it.startTime ?? '—'}</span>
-                    <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600 }}>{byId.get(it.id)?.name ?? 'Removed place'}</span>
-                    {t.label && <span style={{ fontSize: 11, fontWeight: 800, color: t.ink, textTransform: 'uppercase', letterSpacing: '.04em' }}>{t.label}</span>}
-                  </li>
-                )
-              })}
-            </ol>
-          </article>
-        ))}
-      </div>
+          )}
+          {groups.map(({ i, list }) => (
+            <div key={i} className="review-group">
+              <h2><span className="dot" style={{ background: dayColor(i) }} aria-hidden="true" /> Day {i + 1}
+                <span className="muted"> · {formatDay(dayDate(trip, i))}</span></h2>
+              <ul>
+                {list.map((e) => (
+                  <li key={e.id}><span className="review-name">{e.name}</span><span className="review-delta">{change(e)}</span></li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {full && (
+        <section aria-label="Full itinerary" className="review-changes">
+          {scope.map((i) => (
+            <div key={i} className="review-group" aria-label={`Day ${i + 1} preview`} role="group">
+              <h2><span className="dot" style={{ background: dayColor(i) }} aria-hidden="true" /> Day {i + 1}
+                <span className="muted"> · {formatDay(dayDate(trip, i))} · {cityForDay(trip.cities, dayDate(trip, i))?.name}</span></h2>
+              <ul>
+                {days[i].length === 0 && <li className="muted">Free day</li>}
+                {days[i].map((it) => {
+                  const e = kind.get(it.id)!
+                  return (
+                    <li key={it.id}>
+                      <span className="review-time">{it.startTime ?? '—'}</span>
+                      <span className="review-name">{byId.get(it.id)?.name ?? 'Removed place'}</span>
+                      <span className="review-delta">{e.kind === 'locked' ? 'Locked' : CHANGE_KINDS.includes(e.kind) ? e.kind === 'new' ? 'Newly scheduled' : e.kind === 'moved' ? 'Moved' : e.kind === 'time' ? 'Retimed' : 'Reordered' : ''}</span>
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          ))}
+        </section>
+      )}
 
       {leftOut.length > 0 && (
-        <section className="card" style={{ marginTop: 16, padding: '18px 22px' }} aria-label="Could not fit">
-          <h2 style={{ fontSize: 16, fontWeight: 800 }}>Could not fit ({result.unscheduled.length})</h2>
-          <ul style={{ listStyle: 'none', margin: '12px 0 0', padding: 0, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-            {leftOut.map((id) => (
-              <li key={id} className="pill" style={review.has(id) ? { background: 'var(--danger-bg)', color: 'var(--danger-ink)', fontWeight: 700 } : undefined}>
-                {review.has(id) ? `Needs Review · ${byId.get(id)?.name}: ${review.get(id)}` : byId.get(id)?.name}
-              </li>
+        <section className="review-group" aria-label="Not scheduled">
+          <h2>Not scheduled ({leftOut.length})</h2>
+          <ul>
+            {leftOut.map((e) => (
+              <li key={e.id}><span className="review-name">{e.name}</span><span className="review-delta">{e.kind === 'removed' ? `Was ${slot(e.from)}` : e.review ?? 'Stays in Unscheduled'}</span></li>
             ))}
           </ul>
         </section>
       )}
+      {review.length > 0 && (
+        <section className="review-group" aria-label="Needs review">
+          <h2>Needs review ({review.length})</h2>
+          <ul>
+            {review.map((e) => (
+              <li key={e.id}><span className="review-name">{e.name}</span><span className="review-delta">{e.review} · {slot(e.to)}</span></li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section aria-label="Why this plan" className="review-notes">
+        <p>{result.explanation}</p>
+        {result.notes.map((n, i) => (
+          <p key={i}><span className={`review-note-${n.kind}`}>{NOTE[n.kind]}</span> {n.text}</p>
+        ))}
+      </section>
     </>
   )
 }
@@ -140,10 +157,15 @@ export function OptimizePage() {
 
   const p = preview.data
   const t = trip.data
-  const error = preview.error ?? trip.error ?? apply.error ?? discard.error ?? rerun.error
+  const error = preview.error ?? trip.error ?? destinations.error ?? apply.error ?? discard.error ?? rerun.error
   const again = (patch: { mode?: Preview['request']['mode']; instructions?: string | null }) =>
     p && rerun.mutate({ mode: p.request.mode, scope: p.request.scope, dayIndex: p.request.dayIndex, destinationIds: p.request.destinationIds,
       instructions: p.request.instructions, ...patch })
+  const busy = apply.isPending || discard.isPending || rerun.isPending
+  const ready = p?.status === 'READY' && p.result && t && destinations.data && !destinations.error
+  const entries = ready ? diffPlan(destinations.data!, p.result!) : []
+  const changes = entries.filter((e) => CHANGE_KINDS.includes(e.kind))
+  const canApply = !!ready && !p.stale && canEdit(t) && changes.length > 0 && !busy
   const slow = p?.status === 'PENDING' && Date.now() - new Date(p.createdAt).getTime() > 60_000
 
   return (
@@ -153,10 +175,10 @@ export function OptimizePage() {
       </nav>
       <div className="spread" style={{ alignItems: 'flex-end', marginTop: 8 }}>
         <div>
-          <h1 style={{ fontSize: 28, fontWeight: 800 }}>Preview changes</h1>
-          <p style={{ margin: '6px 0 0', fontSize: 15, color: 'var(--ink-2)' }}>Nothing changes until you apply. Locked plans stay where they are.</p>
+          <h1 style={{ fontSize: 24, fontWeight: 700 }}>Review changes</h1>
+          <p className="muted" style={{ margin: '4px 0 0', fontSize: 14 }}>Nothing changes until you apply. Locked plans stay where they are.</p>
         </div>
-        {p && <PaceSwitch value={p.request.mode} disabled={rerun.isPending || p.status === 'PENDING'} onChange={(mode) => again({ mode })} />}
+        {p && <PaceSwitch value={p.request.mode} disabled={busy || p.status === 'PENDING'} onChange={(mode) => again({ mode })} />}
       </div>
 
       {error && <div role="alert" className="error" style={{ marginTop: 16 }}>{error.message}</div>}
@@ -169,7 +191,8 @@ export function OptimizePage() {
       {p?.status === 'PENDING' && (
         <div className="card" role="status" style={{ marginTop: 22, padding: 28, textAlign: 'center' }}>
           <div style={{ fontSize: 18, fontWeight: 800 }}>Building your plan…</div>
-          <p className="muted" style={{ margin: '6px 0 0' }}>{slow ? 'This is taking longer than usual. You can leave and come back.' : 'Grouping places by neighborhood and fitting them into days.'}</p>
+          <p className="muted" style={{ margin: '6px 0 0' }}>{slow ? 'This is taking longer than usual. You can leave and come back, or start again.' : 'Grouping places by neighborhood and fitting them into days.'}</p>
+          {slow && <button className="btn" style={{ marginTop: 12 }} disabled={rerun.isPending} onClick={() => again({})}>Start again</button>}
         </div>
       )}
       {p?.status === 'FAILED' && (
@@ -181,9 +204,8 @@ export function OptimizePage() {
       {p && (p.status === 'APPLIED' || p.status === 'DISCARDED') && (
         <p className="muted" style={{ marginTop: 22 }}>This preview was {p.status.toLowerCase()}. <Link to={`/trips/${tripId}`}>Back to the trip</Link></p>
       )}
-      {p?.status === 'READY' && p.result && t && destinations.data && (
-        <Plan trip={t} preview={p} result={p.result} destinations={destinations.data} />
-      )}
+      {p?.status === 'READY' && p.result && t && destinations.isPending && <p className="muted" role="status">Loading places…</p>}
+      {ready && <Plan trip={t} preview={p} result={p.result!} destinations={destinations.data!} changes={changes} entries={entries} />}
 
       {modifying && p && (
         <form className="card" style={{ marginTop: 16, padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}
@@ -198,10 +220,12 @@ export function OptimizePage() {
       )}
 
       {p?.status === 'READY' && t && canEdit(t) && (
-        <div className="row" style={{ position: 'sticky', bottom: 0, marginTop: 20, justifyContent: 'flex-end', padding: '14px 0', background: 'var(--bg)', gap: 10 }}>
-          <button className="btn btn-ghost" disabled={discard.isPending} onClick={() => discard.mutate()}>Discard</button>
-          <button className="btn" onClick={() => setModifying(true)}>Modify</button>
-          <button className="btn btn-primary" disabled={apply.isPending || p.stale} onClick={() => apply.mutate()}>Apply Changes</button>
+        <div className="review-bar">
+          <button className="btn btn-ghost" disabled={busy} onClick={() => discard.mutate()}>Discard</button>
+          <button className="btn" disabled={busy} onClick={() => setModifying(true)}>Modify</button>
+          <button className="btn btn-primary" disabled={!canApply} onClick={() => apply.mutate()}>
+            {changes.length === 0 && ready ? 'Nothing to apply' : `Apply ${changes.length} change${changes.length === 1 ? '' : 's'}`}
+          </button>
         </div>
       )}
     </main>

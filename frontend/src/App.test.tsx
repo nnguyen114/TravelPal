@@ -63,3 +63,23 @@ it('sends an invite link visitor to sign in instead of the landing page', async 
   render(<App />)
   expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
 })
+
+it('still renders when the startup refresh fails', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')))
+  render(<App />)
+  expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Turn the group chat into a trip.')
+})
+
+it('keeps the user signed in and shows an error when logout fails', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url === '/api/auth/refresh') return json(200, session)
+    if (url === '/api/trips') return json(200, [])
+    if (url === '/api/auth/logout') return json(500)
+    return new Response(null, { status: 204 })
+  }))
+  window.history.pushState({}, '', '/trips')
+  render(<App />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Log out' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't sign out")
+  expect(screen.getByRole('heading', { name: 'My Trips' })).toBeInTheDocument()
+})

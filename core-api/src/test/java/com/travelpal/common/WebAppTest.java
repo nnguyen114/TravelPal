@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 class WebAppTest extends IntegrationTest {
     @Test
     void clientRoutesLoadTheAppWithoutSigningIn() throws Exception {
-        for (String path : new String[] {"/login", "/signup", "/trips/abc", "/join/some-token"}) {
+        for (String path : new String[] {"/login", "/signup", "/import", "/trips", "/trips/abc", "/join/some-token"}) {
             mvc.perform(get(path)).andExpect(status().isOk()).andExpect(forwardedUrl("/index.html"))
                 .andExpect(header().string("Content-Security-Policy", Matchers.containsString("frame-ancestors 'none'")));
         }

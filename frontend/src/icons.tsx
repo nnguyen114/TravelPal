@@ -16,6 +16,9 @@ export const LinkIcon = ({ size = 18, color = 'currentColor' }: P) => (
 export const SparkleIcon = ({ size = 18, color = 'currentColor' }: P) => (
   <svg {...base(size, color)}><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z" /><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" /></svg>
 )
+export const ChatIcon = ({ size = 18, color = 'currentColor' }: P) => (
+  <svg {...base(size, color)}><path d="M4 5h16v11H9l-5 4z" /></svg>
+)
 export const LockIcon = ({ size = 13, color = 'currentColor' }: P) => (
   <svg {...base(size, color)} strokeWidth={2.4}><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
 )

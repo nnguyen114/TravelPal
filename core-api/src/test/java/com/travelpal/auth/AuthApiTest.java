@@ -144,16 +144,55 @@ class AuthApiTest extends IntegrationTest {
     void aRefreshTokenWorksOnlyOnceEvenUnderConcurrency() throws Exception {
         Login who = register();
         var pool = java.util.concurrent.Executors.newFixedThreadPool(6);
-        var calls = new java.util.ArrayList<java.util.concurrent.Callable<Integer>>();
+        var calls = new java.util.ArrayList<java.util.concurrent.Callable<MvcResult>>();
         for (int i = 0; i < 6; i++) {
-            calls.add(() -> mvc.perform(post("/api/auth/refresh").with(csrf()).cookie(new Cookie(COOKIE, who.refreshCookie()))).andReturn().getResponse().getStatus());
+            calls.add(() -> mvc.perform(post("/api/auth/refresh").with(csrf()).cookie(new Cookie(COOKIE, who.refreshCookie()))).andReturn());
         }
-        long ok = 0;
+        var codes = new java.util.ArrayList<Integer>();
+        String rotated = null;
         for (var f : pool.invokeAll(calls)) {
-            ok += f.get() == 200 ? 1 : 0;
+            MvcResult r = f.get();
+            codes.add(r.getResponse().getStatus());
+            if (r.getResponse().getStatus() == 200) {
+                rotated = r.getResponse().getCookie(COOKIE).getValue();
+            }
         }
         pool.shutdown();
-        org.assertj.core.api.Assertions.assertThat(ok).isLessThanOrEqualTo(1);
+        org.assertj.core.api.Assertions.assertThat(codes).containsExactlyInAnyOrder(200, 401, 401, 401, 401, 401);
+        // the replays revoked the family, so the winner's new token is dead too
+        mvc.perform(post("/api/auth/refresh").with(csrf()).cookie(new Cookie(COOKIE, rotated))).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void replayOrLogoutRacingARotationLeavesNoLiveToken() throws Exception {
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            for (int i = 0; i < 20; i++) {
+                Login who = register();
+                String t0 = who.refreshCookie();
+                String t1 = mvc.perform(post("/api/auth/refresh").with(csrf()).cookie(new Cookie(COOKIE, t0))).andReturn()
+                    .getResponse().getCookie(COOKIE).getValue();
+                boolean logout = i % 2 == 0;
+                var go = new java.util.concurrent.CountDownLatch(1);
+                var rotate = pool.submit(() -> {
+                    go.await();
+                    return mvc.perform(post("/api/auth/refresh").with(csrf()).cookie(new Cookie(COOKIE, t1))).andReturn();
+                });
+                var kill = pool.submit(() -> {
+                    go.await();
+                    return mvc.perform(post(logout ? "/api/auth/logout" : "/api/auth/refresh").with(csrf()).cookie(new Cookie(COOKIE, t0))).andReturn();
+                });
+                go.countDown();
+                MvcResult a = rotate.get();
+                kill.get();
+                if (a.getResponse().getStatus() == 200) {
+                    mvc.perform(post("/api/auth/refresh").with(csrf()).cookie(new Cookie(COOKIE, a.getResponse().getCookie(COOKIE).getValue())))
+                        .andExpect(status().isUnauthorized());
+                }
+            }
+        } finally {
+            pool.shutdown();
+        }
     }
 
     @Test

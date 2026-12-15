@@ -1,7 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
-import { api } from './api'
+import { ApiError, api } from './api'
+import { cityForDay } from './cities'
 import { CloseIcon } from './icons'
 import { dayDate, formatDay, toInput } from './trip'
 import type { Destination, DestinationInput, Flexibility, LinkResult, Place, Proposal, Trip } from './types'
@@ -90,12 +91,19 @@ export function PlaceSearch({ label, bias, onPick, required = true, initial = ''
     }
   }
 
+  // A different bias (e.g. another day's city) makes the shown results stale: drop them, then search again.
+  useEffect(() => {
+    asked.current = null
+    setResults([])
+    setSearching(false)
+  }, [bias?.lat, bias?.lng])
+
   // Results as you type, after a short pause (Enter searches straight away). Also covers arriving with text filled in.
   useEffect(() => {
     if (picked) return
     const timer = setTimeout(() => search(q), 400)
     return () => clearTimeout(timer)
-  }, [q, picked]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [q, picked, bias?.lat, bias?.lng]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="field">
@@ -130,7 +138,7 @@ export function PlaceSearch({ label, bias, onPick, required = true, initial = ''
   )
 }
 
-/** Paste a Maps/TikTok/Instagram/website link; we suggest matching places and the traveler confirms one. */
+/** Paste a Maps/TikTok/YouTube/website link; we suggest matching places and the traveler confirms one. */
 function LinkImport({ trip, onPick }: { trip: Trip; onPick: (p: Place) => void }) {
   const [url, setUrl] = useState('')
   const lookup = useMutation({
@@ -139,7 +147,7 @@ function LinkImport({ trip, onPick }: { trip: Trip; onPick: (p: Place) => void }
   const r = lookup.data
   return (
     <div className="field">
-      <label htmlFor="link-url">Or paste a link (Maps, TikTok, Instagram, a website)</label>
+      <label htmlFor="link-url">Or paste a link (Google Maps, TikTok video, YouTube video, a website)</label>
       <div className="row" style={{ flexWrap: 'nowrap' }}>
         <input id="link-url" type="url" style={{ flex: 1 }} value={url} maxLength={2000} placeholder="https://"
           onChange={(e) => setUrl(e.target.value)} />
@@ -200,11 +208,11 @@ export function CreateTripDialog({ onClose, destination = '' }: { onClose: () =>
   )
 }
 
-function DaySelect({ trip, value, name = 'day' }: { trip: Trip; value: number | null; name?: string }) {
+function DaySelect({ trip, value, name = 'day', onChange }: { trip: Trip; value: number | null; name?: string; onChange?: (day: number | null) => void }) {
   return (
     <label className="field">
       Day
-      <select name={name} defaultValue={value ?? ''}>
+      <select name={name} defaultValue={value ?? ''} onChange={(e) => onChange?.(e.target.value === '' ? null : Number(e.target.value))}>
         <option value="">Unscheduled (save as idea)</option>
         {Array.from({ length: trip.dayCount }, (_, i) => (
           <option key={i} value={i}>Day {i + 1} · {formatDay(dayDate(trip, i))}</option>
@@ -242,7 +250,7 @@ export function useCreateProposal(trip: Trip, onClose: () => void) {
   })
 }
 
-export function AddDestinationDialog({ trip, day, onClose }: { trip: Trip; day: number | null; onClose: () => void }) {
+export function AddDestinationDialog({ trip, day: openedOn, onClose }: { trip: Trip; day: number | null; onClose: () => void }) {
   const [place, setPlace] = useState<{ p: Place | null; text: string }>({ p: null, text: '' })
   const save = useSaveDestination(trip, null, onClose)
   const propose = useCreateProposal(trip, onClose)
@@ -253,7 +261,8 @@ export function AddDestinationDialog({ trip, day, onClose }: { trip: Trip; day: 
     propose.mutate({ title: `Add ${name}`, changes: [{ kind: 'ADD', name, address: place.p?.address, lat: place.p?.lat, lng: place.p?.lng,
       providerId: place.p?.providerId, durationMin: Number(f.get('duration')) || null, dayIndex: dayValue(f) }] })
   }
-  const bias = trip.cities.find((c) => c.lat != null)
+  const [day, setDay] = useState(openedOn)
+  const bias = cityForDay(trip, day)
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -272,7 +281,7 @@ export function AddDestinationDialog({ trip, day, onClose }: { trip: Trip; day: 
         <LinkImport trip={trip} onPick={(p) => setPlace({ p, text: p.name })} />
         {place.p && <p role="status" style={{ margin: 0, fontSize: 14 }}>Selected: <strong>{place.p.name}</strong>{place.p.address && ` · ${place.p.address}`}</p>}
         <div className="row" style={{ flexWrap: 'nowrap', alignItems: 'flex-end' }}>
-          <div style={{ flex: 2 }}><DaySelect trip={trip} value={day} /></div>
+          <div style={{ flex: 2 }}><DaySelect trip={trip} value={openedOn} onChange={setDay} /></div>
           <label className="field" style={{ flex: 1 }}>Minutes<input name="duration" type="number" min={5} max={1440} defaultValue={60} /></label>
         </div>
         <p className="muted" style={{ margin: 0, fontSize: 13 }}>Adding to a day doesn’t move anything else. Optimize only runs when you ask.</p>
@@ -289,21 +298,39 @@ export function AddDestinationDialog({ trip, day, onClose }: { trip: Trip; day: 
   )
 }
 
-export function EditDestinationDialog({ trip, dest, onClose, onMoreLikeThis }: {
+export function EditDestinationDialog({ trip, dest: opened, onClose, onMoreLikeThis }: {
   trip: Trip; dest: Destination; onClose: () => void; onMoreLikeThis?: () => void
 }) {
   const qc = useQueryClient()
+  // The record being edited; "Review latest" swaps in the server's copy (and remounts the form) after a conflict.
+  const [dest, setDest] = useState(opened)
+  const [reload, setReload] = useState(0)
+  // A place added by name only (e.g. while search was down) can be put on the map here.
+  const [located, setLocated] = useState<Place | null>(null)
+  const [confirming, setConfirming] = useState(false)
   const save = useSaveDestination(trip, dest.id, onClose)
   const remove = useMutation({
-    mutationFn: () => api(`/api/trips/${trip.id}/destinations/${dest.id}`, { method: 'DELETE' }),
+    mutationFn: () => api(`/api/trips/${trip.id}/destinations/${dest.id}?version=${dest.version}`, { method: 'DELETE' }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['destinations', trip.id] })
       onClose()
     },
   })
+  const busy = save.isPending || remove.isPending
+  const conflict = [save.error, remove.error].some((e) => e instanceof ApiError && e.status === 409)
+  async function reviewLatest() {
+    const all = await qc.fetchQuery<Destination[]>({ queryKey: ['destinations', trip.id], staleTime: 0,
+      queryFn: () => api<Destination[]>(`/api/trips/${trip.id}/destinations`) })
+    const fresh = all.find((d) => d.id === dest.id)
+    if (!fresh) return onClose()
+    save.reset()
+    remove.reset()
+    setConfirming(false)
+    setDest(fresh)
+    setLocated(null) // the draft location was for the old record
+    setReload((n) => n + 1)
+  }
   const readOnly = trip.role === 'VIEWER'
-  // A place added by name only (e.g. while search was down) can be put on the map here.
-  const [located, setLocated] = useState<Place | null>(null)
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -321,7 +348,7 @@ export function EditDestinationDialog({ trip, dest, onClose, onMoreLikeThis }: {
   return (
     <Modal title={dest.name} onClose={onClose}>
       {dest.address && <p className="muted" style={{ margin: 0, fontSize: 14 }}>{dest.address}</p>}
-      <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <form key={reload} onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 14 }}>
           <label className="field">Name<input name="name" required maxLength={200} defaultValue={dest.name} /></label>
           {dest.lat == null && !readOnly && (
@@ -337,6 +364,7 @@ export function EditDestinationDialog({ trip, dest, onClose, onMoreLikeThis }: {
             <select name="flexibility" defaultValue={dest.flexibility}>
               <option value="FLEXIBLE">Flexible</option>
               <option value="PREFERRED">Preferred time</option>
+              <option value="SAME_DAY">Same day</option>
               <option value="FIXED">Fixed</option>
             </select>
           </label>
@@ -359,14 +387,27 @@ export function EditDestinationDialog({ trip, dest, onClose, onMoreLikeThis }: {
           </fieldset>
           <label className="field">Notes<textarea name="notes" rows={3} maxLength={2000} defaultValue={dest.notes ?? ''} /></label>
         </fieldset>
-        {errorText(save.error ?? remove.error)}
+        {conflict ? (
+          <div role="alert" className="error">
+            This place changed while you were editing.{' '}
+            <button type="button" className="btn btn-ghost" onClick={reviewLatest}>Review latest</button>
+          </div>
+        ) : errorText(save.error ?? remove.error)}
         {onMoreLikeThis && (
           <button type="button" className="btn btn-soft" style={{ alignSelf: 'flex-start' }} onClick={onMoreLikeThis}>More like this</button>
         )}
         {!readOnly && (
           <div className="spread">
-            <button type="button" className="btn btn-ghost" onClick={() => remove.mutate()}>Remove</button>
-            <button className="btn btn-primary" disabled={save.isPending}>Save</button>
+            {confirming ? (
+              <span className="row" role="group" aria-label="Confirm remove">
+                <span style={{ fontSize: 14 }}>Remove this place?</span>
+                <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => remove.mutate()}>Yes, remove</button>
+                <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setConfirming(false)}>Keep</button>
+              </span>
+            ) : (
+              <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setConfirming(true)}>Remove</button>
+            )}
+            <button className="btn btn-primary" disabled={busy}>Save</button>
           </div>
         )}
       </form>

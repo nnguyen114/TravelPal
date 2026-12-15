@@ -123,6 +123,8 @@ class OptimizeApiTest extends IntegrationTest {
             .andExpect(jsonPath("$[?(@.name=='Senso-ji')].position").value(0));
         mvc.perform(auth(get(base + "/previews/" + id), who)).andExpect(jsonPath("$.status").value("APPLIED"));
         mvc.perform(auth(post(base + "/previews/" + id + "/apply"), who)).andExpect(status().isConflict());
+        // A discard that lost the race to apply says so instead of marking an applied plan discarded.
+        mvc.perform(auth(post(base + "/previews/" + id + "/discard"), who)).andExpect(status().isConflict());
 
         String ev = read(mvc.perform(auth(get(base + "/events?limit=1"), who))
             .andExpect(jsonPath("$[0].summary").value("applied the optimizer (relaxed pace): 3 of 3 places scheduled"))
@@ -133,8 +135,7 @@ class OptimizeApiTest extends IntegrationTest {
             .andExpect(jsonPath("$[?(@.name=='Idea')].dayIndex").value(org.hamcrest.Matchers.contains(org.hamcrest.Matchers.nullValue())));
     }
 
-    @Test
-    void aiTimingHintsAreSavedOnUntaggedPlacesOnly() throws Exception {
+    String readyWithHints() throws Exception {
         mvc.perform(json(put(base + "/destinations/" + b), who,
             "{\"name\":\"Idea\",\"lat\":35.66,\"lng\":139.70,\"visitAfter\":\"15:00\",\"version\":0}"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.hintsSource").value("USER"));
@@ -146,12 +147,48 @@ class OptimizeApiTest extends IntegrationTest {
               {"id":"%s","visitAfter":"20:00","visitBefore":null,"dayTrip":false},
               {"id":"%s","visitAfter":"21:00","visitBefore":null,"dayTrip":true}]}}""".formatted(id, a, b));
         awaitStatus(id, "READY");
+        return id;
+    }
+
+    void assertSensoUntouched() throws Exception {
+        mvc.perform(auth(get(base + "/destinations"), who))
+            .andExpect(jsonPath("$[?(@.name=='Senso-ji')].visitAfter").value(org.hamcrest.Matchers.contains(org.hamcrest.Matchers.nullValue())))
+            .andExpect(jsonPath("$[?(@.name=='Senso-ji')].hintsSource").value(org.hamcrest.Matchers.contains(org.hamcrest.Matchers.nullValue())))
+            .andExpect(jsonPath("$[?(@.name=='Senso-ji')].version").value(0));
+    }
+
+    @Test
+    void aReadyPreviewAndItsDiscardNeverTouchDestinations() throws Exception {
+        String id = readyWithHints();
+        assertSensoUntouched();
+        mvc.perform(auth(post(base + "/previews/" + id + "/discard"), who)).andExpect(status().isNoContent());
+        assertSensoUntouched();
+    }
+
+    @Test
+    void aStaleApplyLeavesHintsUnsaved() throws Exception {
+        String id = readyWithHints();
+        add("{\"name\":\"Someone else's edit\"}");
+        mvc.perform(auth(post(base + "/previews/" + id + "/apply"), who)).andExpect(status().isConflict());
+        assertSensoUntouched();
+    }
+
+    @Test
+    void applySavesAiHintsOnUntaggedPlacesOnlyAndUndoRestoresThem() throws Exception {
+        String id = readyWithHints();
+        mvc.perform(auth(post(base + "/previews/" + id + "/apply"), who)).andExpect(status().isNoContent());
         mvc.perform(auth(get(base + "/destinations"), who))
             .andExpect(jsonPath("$[?(@.name=='Senso-ji')].visitAfter").value("20:00:00"))
             .andExpect(jsonPath("$[?(@.name=='Senso-ji')].hintsSource").value("AI"))
-            .andExpect(jsonPath("$[?(@.name=='Senso-ji')].version").value(0))       // editors' versions untouched
+            .andExpect(jsonPath("$[?(@.name=='Senso-ji')].version").value(1))         // a normal update: version bumped
             .andExpect(jsonPath("$[?(@.name=='Idea')].visitAfter").value("15:00:00"))  // the traveler's choice wins
             .andExpect(jsonPath("$[?(@.name=='Idea')].dayTrip").value(false));
+        String ev = read(mvc.perform(auth(get(base + "/events?limit=1"), who)).andReturn(), "$[0].id");
+        mvc.perform(auth(post(base + "/events/" + ev + "/undo"), who)).andExpect(status().isNoContent());
+        mvc.perform(auth(get(base + "/destinations"), who))
+            .andExpect(jsonPath("$[?(@.name=='Senso-ji')].visitAfter").value(org.hamcrest.Matchers.contains(org.hamcrest.Matchers.nullValue())))
+            .andExpect(jsonPath("$[?(@.name=='Senso-ji')].hintsSource").value(org.hamcrest.Matchers.contains(org.hamcrest.Matchers.nullValue())))
+            .andExpect(jsonPath("$[?(@.name=='Idea')].visitAfter").value("15:00:00"));
     }
 
     @Test
@@ -188,6 +225,57 @@ class OptimizeApiTest extends IntegrationTest {
     }
 
     @Test
+    void aPreviewWhoseJobNeverAnswersFailsAfterTheDeadline() throws Exception {
+        String id = request("{\"mode\":\"BALANCED\",\"scope\":\"TRIP\"}");
+        takeJob(id); // the job is lost: no answer ever comes
+        mvc.perform(auth(get(base + "/previews/" + id), who)).andExpect(jsonPath("$.status").value("PENDING"));
+        jdbc.update("update optimization_preview set created_at = now() - interval '16 minutes' where id = ?::uuid", id);
+        mvc.perform(auth(get(base + "/previews/" + id), who)).andExpect(jsonPath("$.status").value("FAILED"))
+            .andExpect(jsonPath("$.error").value("The optimizer didn't answer. Try again."));
+    }
+
+    @Test
+    void undoingAPlanNeverRestoresPlacesOntoDaysThatAreGone() throws Exception {
+        String id = request("{\"mode\":\"BALANCED\",\"scope\":\"TRIP\"}");
+        takeJob(id);
+        answer(plan(id));
+        awaitStatus(id, "READY");
+        mvc.perform(auth(post(base + "/previews/" + id + "/apply"), who)).andExpect(status().isNoContent());
+        String ev = read(mvc.perform(auth(get(base + "/events?limit=1"), who)).andReturn(), "$[0].id");
+        // As if the plan had moved a stop off a day the trip no longer has.
+        jdbc.update("update trip_event set before = replace(before, '\"dayIndex\":0', '\"dayIndex\":9') where id = ?", Long.parseLong(ev));
+        mvc.perform(auth(post(base + "/events/" + ev + "/undo"), who)).andExpect(status().isConflict());
+    }
+
+    @Autowired
+    OptimizationPreviewRepository previews;
+    @Autowired
+    org.springframework.transaction.support.TransactionTemplate tx;
+
+    @Test
+    void aResultThatLosesToADiscardIsRolledBack() throws Exception {
+        String id = request("{\"mode\":\"BALANCED\",\"scope\":\"TRIP\"}");
+        takeJob(id);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> tx.executeWithoutResult(s -> {
+            OptimizationPreview p = previews.findById(UUID.fromString(id)).orElseThrow(); // the worker's view: PENDING
+            Thread discard = Thread.ofVirtual().start(() -> {
+                try {
+                    mvc.perform(auth(post(base + "/previews/" + id + "/discard"), who)).andExpect(status().isNoContent());
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            try {
+                discard.join();
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+            p.complete(OptimizationPreview.Status.READY, "{}", null);
+        })).isInstanceOf(org.springframework.orm.ObjectOptimisticLockingFailureException.class);
+        mvc.perform(auth(get(base + "/previews/" + id), who)).andExpect(jsonPath("$.status").value("DISCARDED"));
+    }
+
+    @Test
     void validationAndAccess() throws Exception {
         mvc.perform(json(post(base + "/optimize"), who, "{\"mode\":\"BALANCED\",\"scope\":\"DAY\"}")).andExpect(status().isBadRequest());
         mvc.perform(json(post(base + "/optimize"), who, "{\"mode\":\"BALANCED\",\"scope\":\"DAY\",\"dayIndex\":9}")).andExpect(status().isBadRequest());
@@ -206,7 +294,7 @@ class OptimizeApiTest extends IntegrationTest {
         String ev = read(mvc.perform(auth(get(base + "/events?limit=1"), who)).andReturn(), "$[0].id");
         mvc.perform(auth(get(base + "/destinations"), who)).andExpect(jsonPath("$[?(@.name=='Dinner')].dayIndex").value(1));
         // a reorder after the plan makes undoing the plan refuse rather than overwrite it
-        mvc.perform(json(put(base + "/days/1/order"), who, "{\"ids\":[\"%s\",\"%s\"]}".formatted(locked, a))).andExpect(status().isOk());
+        mvc.perform(json(put(base + "/days/1/order"), who, "{\"ids\":[\"%s\",\"%s\"],\"expected\":[\"%s\",\"%s\"]}".formatted(locked, a, locked, a))).andExpect(status().isOk());
         mvc.perform(auth(post(base + "/events/" + ev + "/undo"), who)).andExpect(status().isConflict());
     }
 }
