@@ -3,6 +3,9 @@
 It only schedules places the user already added. Locked or fixed plans never move; "same day" places keep their day
 but may be reordered and retimed within it. Anything that doesn't fit goes to a plain "couldn't fit" list; nothing is
 ranked by taste.
+
+Places without map coordinates are never placed by distance: they keep their current day and order (or stay
+unscheduled) and are listed in `needsReview`. `needsReview` therefore annotates items; it is not a list of unplaced ones.
 """
 
 import math

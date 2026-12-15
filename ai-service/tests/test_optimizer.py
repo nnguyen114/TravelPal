@@ -222,3 +222,14 @@ def test_same_day_stops_move_freely_in_a_day_run_and_ideas_are_ordinary():
     assert {i["dayIndex"] for i in r.values()} == {0}
     idea = dest(*HARAJUKU[0], flexibility="SAME_DAY")
     assert by_id(optimize(job([idea], days=1)))["Meiji Jingu"]["dayIndex"] == 0
+
+
+def test_unlocated_places_stay_exactly_where_they_are_and_counts_agree():
+    out = optimize(job([dest("Mystery bar", None, None, dayIndex=1, position=0), dest("Idea", None, None),
+                        dest(*HARAJUKU[0]), dest(*HARAJUKU[1])], days=2))
+    r = by_id(out)
+    assert (r["Mystery bar"]["dayIndex"], r["Mystery bar"]["position"]) == (1, 0)
+    assert r["Idea"]["dayIndex"] is None  # not placed by distance, not scheduled
+    assert {n["id"] for n in out["needsReview"]} == {"Mystery bar", "Idea"}
+    assert not {"Mystery bar", "Idea"} & (set(out["moved"]) | set(out["added"]) | set(out["unscheduled"]))
+    assert out["scheduled"] == sum(1 for i in out["items"] if i["dayIndex"] is not None) == 3
