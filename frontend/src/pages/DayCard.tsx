@@ -15,6 +15,12 @@ function useReorder(trip: Trip) {
   })
 }
 
+/** First meaningful part of an address: a leading bare house number ("16, Example Street, ...") is joined to the street. */
+export function addressLabel(address: string | null | undefined): string | undefined {
+  const [first, second] = (address ?? '').split(',').map((p) => p.trim())
+  return first && /^\d+[a-z]?([-–/]\d+[a-z]?)?$/i.test(first) && second ? `${first} ${second}` : first || undefined
+}
+
 export function DayCard({ trip, index, stops, entries, prevEntries, active, selectedId, onSelect, onAdd, onEdit, onOptimize, onFindMore }: {
   trip: Trip; index: number; stops: Destination[]; entries: Entry[]; prevEntries: Entry[]; active: boolean; selectedId: string | null
   onSelect: (id: string) => void; onAdd: () => void; onEdit: (d: Destination) => void; onOptimize: () => void
@@ -68,7 +74,7 @@ export function DayCard({ trip, index, stops, entries, prevEntries, active, sele
             <button className="stop-main" onClick={() => onSelect(s.id)} onDoubleClick={() => onEdit(s)}>
               <span style={{ display: 'block', fontSize: 15, fontWeight: 700 }}>{s.name}</span>
               <span className="muted" style={{ display: 'block', fontSize: 13, marginTop: 2 }}>
-                {[s.address?.split(',')[0], s.durationMin && `about ${formatDuration(s.durationMin)}`, bestTime(s),
+                {[addressLabel(s.address), s.durationMin && `about ${formatDuration(s.durationMin)}`, bestTime(s),
                   s.lat == null && 'not on the map yet'].filter(Boolean).join(' · ')}
               </span>
             </button>
