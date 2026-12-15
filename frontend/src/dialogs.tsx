@@ -91,12 +91,19 @@ export function PlaceSearch({ label, bias, onPick, required = true, initial = ''
     }
   }
 
+  // A different bias (e.g. another day's city) makes the shown results stale: drop them, then search again.
+  useEffect(() => {
+    asked.current = null
+    setResults([])
+    setSearching(false)
+  }, [bias?.lat, bias?.lng])
+
   // Results as you type, after a short pause (Enter searches straight away). Also covers arriving with text filled in.
   useEffect(() => {
     if (picked) return
     const timer = setTimeout(() => search(q), 400)
     return () => clearTimeout(timer)
-  }, [q, picked]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [q, picked, bias?.lat, bias?.lng]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="field">
@@ -201,11 +208,11 @@ export function CreateTripDialog({ onClose, destination = '' }: { onClose: () =>
   )
 }
 
-function DaySelect({ trip, value, name = 'day' }: { trip: Trip; value: number | null; name?: string }) {
+function DaySelect({ trip, value, name = 'day', onChange }: { trip: Trip; value: number | null; name?: string; onChange?: (day: number | null) => void }) {
   return (
     <label className="field">
       Day
-      <select name={name} defaultValue={value ?? ''}>
+      <select name={name} defaultValue={value ?? ''} onChange={(e) => onChange?.(e.target.value === '' ? null : Number(e.target.value))}>
         <option value="">Unscheduled (save as idea)</option>
         {Array.from({ length: trip.dayCount }, (_, i) => (
           <option key={i} value={i}>Day {i + 1} · {formatDay(dayDate(trip, i))}</option>
@@ -243,7 +250,7 @@ export function useCreateProposal(trip: Trip, onClose: () => void) {
   })
 }
 
-export function AddDestinationDialog({ trip, day, onClose }: { trip: Trip; day: number | null; onClose: () => void }) {
+export function AddDestinationDialog({ trip, day: openedOn, onClose }: { trip: Trip; day: number | null; onClose: () => void }) {
   const [place, setPlace] = useState<{ p: Place | null; text: string }>({ p: null, text: '' })
   const save = useSaveDestination(trip, null, onClose)
   const propose = useCreateProposal(trip, onClose)
@@ -254,6 +261,7 @@ export function AddDestinationDialog({ trip, day, onClose }: { trip: Trip; day: 
     propose.mutate({ title: `Add ${name}`, changes: [{ kind: 'ADD', name, address: place.p?.address, lat: place.p?.lat, lng: place.p?.lng,
       providerId: place.p?.providerId, durationMin: Number(f.get('duration')) || null, dayIndex: dayValue(f) }] })
   }
+  const [day, setDay] = useState(openedOn)
   const bias = cityForDay(trip, day)
 
   function submit(e: FormEvent<HTMLFormElement>) {
@@ -273,7 +281,7 @@ export function AddDestinationDialog({ trip, day, onClose }: { trip: Trip; day: 
         <LinkImport trip={trip} onPick={(p) => setPlace({ p, text: p.name })} />
         {place.p && <p role="status" style={{ margin: 0, fontSize: 14 }}>Selected: <strong>{place.p.name}</strong>{place.p.address && ` · ${place.p.address}`}</p>}
         <div className="row" style={{ flexWrap: 'nowrap', alignItems: 'flex-end' }}>
-          <div style={{ flex: 2 }}><DaySelect trip={trip} value={day} /></div>
+          <div style={{ flex: 2 }}><DaySelect trip={trip} value={openedOn} onChange={setDay} /></div>
           <label className="field" style={{ flex: 1 }}>Minutes<input name="duration" type="number" min={5} max={1440} defaultValue={60} /></label>
         </div>
         <p className="muted" style={{ margin: 0, fontSize: 13 }}>Adding to a day doesn’t move anything else. Optimize only runs when you ask.</p>
@@ -297,6 +305,8 @@ export function EditDestinationDialog({ trip, dest: opened, onClose, onMoreLikeT
   // The record being edited; "Review latest" swaps in the server's copy (and remounts the form) after a conflict.
   const [dest, setDest] = useState(opened)
   const [reload, setReload] = useState(0)
+  // A place added by name only (e.g. while search was down) can be put on the map here.
+  const [located, setLocated] = useState<Place | null>(null)
   const [confirming, setConfirming] = useState(false)
   const save = useSaveDestination(trip, dest.id, onClose)
   const remove = useMutation({
@@ -317,11 +327,10 @@ export function EditDestinationDialog({ trip, dest: opened, onClose, onMoreLikeT
     remove.reset()
     setConfirming(false)
     setDest(fresh)
+    setLocated(null) // the draft location was for the old record
     setReload((n) => n + 1)
   }
   const readOnly = trip.role === 'VIEWER'
-  // A place added by name only (e.g. while search was down) can be put on the map here.
-  const [located, setLocated] = useState<Place | null>(null)
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
