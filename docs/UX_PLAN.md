@@ -14,22 +14,30 @@ Avoid AI-app clichés: sparkle icons, shiny button sweeps, floating chat capsule
 | A3 | `dialogs.tsx`, `live.ts`, `pages/Suggestions.tsx`, core-api `DestinationService/Controller` (reorder) | Versioned delete + Save/Remove pending guard + conflict recovery; reorder carries expected order, server returns 409 on mismatch; open proposal refreshes live; adding without a day stays unscheduled | Stale edits can't overwrite or delete newer work |
 | A4 | new `cities.tsx`, header hook in `pages/TripPage.tsx` | Manage cities dialog (add/edit/date range/lock) on existing endpoints; place search biased to the selected day's city | Tokyo trip becomes Tokyo–Kyoto without import |
 
-## Round B — core interaction and visual language
+## Round B — dependable scheduling and a usable phone (Codex-audited)
 
-| Id | Owner files | Change |
-|---|---|---|
-| B1 | new `motion.ts`, reorder in `pages/TripPage.tsx` | Optimistic reorder with FLIP animation, rollback + inline error, focus kept, live-region announcement; "Move to day…" action; after Apply, changed rows highlighted ("Moved from Day 3") |
-| B2 | `map/TripMap.tsx` | Persistent markers by id; selection never resets camera; day switch frames the day; one-shot dotted route reveal on day switch; Recenter; map failure leaves itinerary usable |
-| B3 | `index.css`, `icons.tsx`, `assistant.tsx`, `art.tsx`, day colors in `trip.ts` | Workspace visual layer: remove sheen/sparkles/rocking, metadata as text with middots, badges only for status; Assistant as a toolbar action + full-width structured replies (not floating capsule, not bubbles); SVG icons instead of emoji; accessible marker colors and focus ring; shared reduced-motion |
-| B4 | place search in `dialogs.tsx` (after A3), `discover.tsx` | Combobox: stale results cleared, arrow keys/Escape; clear "Add to Day N" vs "Save as idea"; per-result pending/error/retry; progress copy for 10–20 s AI waits |
+Wave 1 (after A merges): B1 optimizer keeps out-of-selection stops exactly (day, time, order) and flags overlapping fixed anchors (`optimizer.py`) ·
+B2 preview is read-only: AI hints persist only on Apply, Discard leaves destinations untouched (`OptimizeService`, `DestinationService/Repository`) ·
+B3 split `TripPage.tsx` into TripHeader / DayCard / DestinationsTab / TripQueries, mobile fixes (Ask in header toolbar, tabs reachable, avatar aligned, map collapse, no overlap at 320/390), numeric address subtitle ("16") fixed (`TripPage.tsx`, `index.css`, new files) ·
+B4 stable map: markers by id, camera kept on selection, Recenter, local failure state (`map/TripMap.tsx`).
 
-## Round C — mobile, states, and flow continuity
+Wave 2: B5 PlaceSearch combobox extracted (keyboard, stale results cleared, "Map location found" for coordinate-only links) (`dialogs.tsx`, `PlaceSearch.tsx`) ·
+B6 discovery: per-result pending/error/retry, explicit Add to Day N / Save as idea / Not interested, long-wait status (`discover.tsx`) ·
+B7 import: streamed status, explicit choice for ambiguous matches, "keep as idea" really unschedules (`ImportPage.tsx`, `importer.py`) ·
+B8 proposals keep a moved stop's time and show old → new (`Suggestions.tsx`, `ProposalService`).
 
-| Id | Change |
-|---|---|
-| C1 | Mobile trip layout: collapsible map + compact day switcher, scrollable tabs, bottom action bar (Add · Optimize · Ask) instead of a floating button, compact stop actions, safe areas |
-| C2 | Loading/empty/error states: trip shell while loading, partial failures keep content, empty trip offers Paste / Add / Import, filter-aware empties, invite expired vs offline |
-| C3 | Continuity: View Transitions dashboard ↔ trip (feature-detected), shared action toast with Undo where the server returns the event id, Cmd/Ctrl+K command menu for trip actions |
+Gate: no unintended schedule changes, no pre-Apply writes, nothing hidden at 390px, no ambiguous default scheduling, no duplicate actions.
+Manager does a short targeted browser check (phone width, map, optimize) after B; full Playwright only at the end.
+
+## Round C — complete the loop, make it feel alive
+
+C1 optimizer respects imported entries (flights, meals) and flags unverified hours · C2 optimistic reorder with expected order + FLIP animation, focus kept, announced ·
+C3 Apply returns its event id → one notice "Applied 6 changes · Review · Undo" (exact-event undo) · C4 assistant replies as structured rows (no bubbles/sparkles) with hand-off to personalized discovery ·
+C5 pick specific places for "Fit into days" (SELECTION) + filter-aware empties · C6 resilient trip/invite states (keep content on refetch errors, Retry, offline vs expired) ·
+C7 calm workspace primitives: no sheen/rocking/emoji, text metadata, status-only badges, contrast-safe markers, focus ring, reduced motion; View Transition dashboard ↔ trip (feature-detected) ·
+C8 city date conflicts rejected server-side, unassigned dates shown before optimizing.
+
+Cut: command menu, animated route reveal. After C (later): reviewed AI city allocation, per-place confirmation in chat bulk add, restore beyond single events, verified opening hours.
 
 ## Each round
 
