@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { api } from './api'
+import { cityForDay } from './cities'
 import { CloseIcon } from './icons'
 import { dayDate, formatDay, toInput } from './trip'
 import type { Destination, DestinationInput, Flexibility, LinkResult, Place, Proposal, Trip } from './types'
@@ -253,7 +254,7 @@ export function AddDestinationDialog({ trip, day, onClose }: { trip: Trip; day: 
     propose.mutate({ title: `Add ${name}`, changes: [{ kind: 'ADD', name, address: place.p?.address, lat: place.p?.lat, lng: place.p?.lng,
       providerId: place.p?.providerId, durationMin: Number(f.get('duration')) || null, dayIndex: dayValue(f) }] })
   }
-  const bias = trip.cities.find((c) => c.lat != null)
+  const bias = cityForDay(trip, day)
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()

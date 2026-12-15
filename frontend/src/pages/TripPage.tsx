@@ -10,6 +10,7 @@ import { useTripLive } from '../live'
 import { Empty } from '../art'
 import { AskAiButton, AssistantDrawer } from '../assistant'
 import { PaceSwitch, useOptimize } from '../optimize'
+import { CitiesButton } from '../cities'
 import { bestTime, byDay, canEdit, cityForDay, countdown, dayColor, dayDate, entriesForDay, formatDay, formatDuration, formatRange, freeTime, toInput } from '../trip'
 import { EntryList } from '../entries'
 import { DiscoverSheet, type DiscoverAsk } from '../discover'
@@ -46,6 +47,7 @@ function TripHeader({ trip, tab, openProposals }: { trip: Trip; tab: Tab; openPr
             <div className="row" style={{ gap: 8 }}>
               <span className="pill pill-date">{formatRange(trip.startDate, trip.endDate)}</span>
               {trip.cities.map((c) => <span key={c.id} className="pill pill-city">{c.name}{c.locked && <LockIcon />}</span>)}
+              <CitiesButton trip={trip} />
               <span className="pill pill-soon">{countdown(trip.startDate, trip.endDate, today)}</span>
             </div>
           </div>
