@@ -93,6 +93,25 @@ describe('freeTime', () => {
   })
 })
 
+describe('freeTime multi-day flights', () => {
+  const fl = (dayIndex: number, arrivesDay: number, arrives: string) =>
+    ({ ...ent('F' + dayIndex, 'FLIGHT', '22:00', { departs: '22:00', arrivesDay, arrives }), dayIndex })
+  it('keeps intermediate days busy and arrival day busy until landing (offsets 2 and 3)', () => {
+    const f = fl(0, 2, '14:00')
+    expect(freeTime([], [], [], { entries: [f], dayIndex: 1 })).toBeNull()
+    expect(freeTime([], [], [], { entries: [f], dayIndex: 2 })).toEqual({ kind: 'gap', from: '14:00', to: '19:00' })
+    const g = fl(0, 3, '12:00')
+    expect(freeTime([], [], [], { entries: [g], dayIndex: 2 })).toBeNull()
+    expect(freeTime([], [], [], { entries: [g], dayIndex: 3 })).toEqual({ kind: 'gap', from: '12:00', to: '19:00' })
+    expect(freeTime([], [], [], { entries: [g], dayIndex: 4 })).toEqual({ kind: 'gap', from: '09:00', to: '19:00' })
+  })
+  it('combines two overnight flights', () => {
+    const entries = [fl(0, 1, '11:00'), fl(1, 1, '15:00')]
+    expect(freeTime([], [], [], { entries, dayIndex: 1 })).toEqual({ kind: 'gap', from: '11:00', to: '19:00' })
+    expect(freeTime([], [], [], { entries, dayIndex: 2 })).toEqual({ kind: 'gap', from: '15:00', to: '19:00' })
+  })
+})
+
 describe('dayRows', () => {
   it('keeps visit order, slots timed entries by time, and flags stale stop times', () => {
     const stops = [at('late', '09:54', 60, 0), at('early', '08:30', 60, 1), at('noon', '12:00', 60, 2)]
