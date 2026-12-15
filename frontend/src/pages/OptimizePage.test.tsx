@@ -45,21 +45,26 @@ function base(preview: () => Response, extra = {}) {
   })
 }
 
-it('shows the plan with tags, notes and leftovers, then applies', async () => {
+it('shows changes first, then the full itinerary, then applies', async () => {
   const calls = base(() => json(200, ready()), { 'POST /api/trips/t1/previews/p1/apply': () => new Response(null, { status: 204 }) })
   renderAt('/trips/t1/optimize/p1', routes)
-  expect(await screen.findByText('3 of 5 destinations scheduled')).toBeInTheDocument()
-  expect(screen.getByText('1 could not fit. They stay in Unscheduled.')).toBeInTheDocument()
+  expect(await screen.findByText('3 of 5 scheduled · 1 moved · 1 newly scheduled · 2 unscheduled')).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Review changes' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Changes (2)' })).toBeInTheDocument()
+  expect(screen.getByText('Meiji Jingu').parentElement).toHaveTextContent('Day 1, 09:00 → Day 2, 09:00')
+  expect(screen.getByText('Senso-ji').parentElement).toHaveTextContent('Now Day 1, 10:00')
   expect(screen.getByText('VERIFIED')).toBeInTheDocument()
-  expect(screen.getByText('Check Teamlab hours.')).toBeInTheDocument()
-  const day2 = screen.getByRole('article', { name: 'Day 2 preview' })
-  expect(within(day2).getByText('Meiji Jingu').closest('li')).toHaveTextContent('Moved')
+  expect(screen.getByText(/Check Teamlab hours/)).toBeInTheDocument()
+  // Counts agree: both leftovers are listed once under Not scheduled, nothing under Needs review.
+  const left = screen.getByRole('region', { name: 'Not scheduled' })
+  expect(within(left).getByText('Not scheduled (2)')).toBeInTheDocument()
+  expect(within(left).getByText('Hours unknown')).toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: 'Needs review' })).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Full itinerary' }))
+  const day2 = screen.getByRole('group', { name: 'Day 2 preview' })
   expect(within(day2).getByText('Dinner').closest('li')).toHaveTextContent('Locked')
-  expect(within(screen.getByRole('article', { name: 'Day 1 preview' })).getByText('Senso-ji').closest('li')).toHaveTextContent('Added')
-  expect(within(screen.getByRole('article', { name: 'Day 3 preview' })).getByText('Free day')).toBeInTheDocument()
-  expect(screen.getByText('Golden Gai')).toBeInTheDocument()
-  expect(screen.getByText('Needs Review · Teamlab: Hours unknown')).toBeInTheDocument()
-  await userEvent.click(screen.getByRole('button', { name: 'Apply Changes' }))
+  expect(within(screen.getByRole('group', { name: 'Day 3 preview' })).getByText('Free day')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Apply 2 changes' }))
   expect(await screen.findByRole('article', { name: 'Day 1' })).toBeInTheDocument()
   expect(calls.some((c) => c.url.endsWith('/apply'))).toBe(true)
 })
@@ -77,8 +82,9 @@ it('modify sends new instructions; discard goes back', async () => {
   const calls = base(() => json(200, ready({ request: { mode: 'RELAXED', scope: 'DAY', dayIndex: 1, instructions: null } })),
     { 'POST /api/trips/t1/previews/p1/discard': () => new Response(null, { status: 204 }) })
   renderAt('/trips/t1/optimize/p1', routes)
-  expect(await screen.findByRole('article', { name: 'Day 2 preview' })).toBeInTheDocument()
-  expect(screen.queryByRole('article', { name: 'Day 1 preview' })).not.toBeInTheDocument()
+  await userEvent.click(await screen.findByRole('button', { name: 'Full itinerary' }))
+  expect(screen.getByRole('group', { name: 'Day 2 preview' })).toBeInTheDocument()
+  expect(screen.queryByRole('group', { name: 'Day 1 preview' })).not.toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Modify' }))
   await userEvent.type(screen.getByLabelText('What should change?'), 'start at 10')
   await userEvent.click(screen.getByRole('button', { name: 'Run again' }))
@@ -96,7 +102,7 @@ it('stale, failed, pending-too-long and settled previews', async () => {
   const r1 = base(() => json(200, ready({ stale: true })))
   const v = renderAt('/trips/t1/optimize/p1', routes)
   expect(await screen.findByText(/trip changed after this preview/)).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Apply Changes' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: /Apply \d+ changes/ })).toBeDisabled()
   await userEvent.click(screen.getByRole('button', { name: 'Refresh preview' }))
   await waitFor(() => expect(r1.some((c) => c.url.endsWith('/optimize'))).toBe(true))
   v.unmount()
@@ -120,7 +126,7 @@ it('stale, failed, pending-too-long and settled previews', async () => {
 it('apply conflicts are shown; viewers get no actions', async () => {
   base(() => json(200, ready()), { 'POST /api/trips/t1/previews/p1/apply': () => json(409, { detail: 'The trip changed since this preview was made.' }) })
   const a = renderAt('/trips/t1/optimize/p1', routes)
-  await userEvent.click(await screen.findByRole('button', { name: 'Apply Changes' }))
+  await userEvent.click(await screen.findByRole('button', { name: /Apply \d+ changes/ }))
   expect(await screen.findByRole('alert')).toHaveTextContent('The trip changed')
   a.unmount()
   mockApi({
@@ -128,8 +134,8 @@ it('apply conflicts are shown; viewers get no actions', async () => {
     'GET /api/trips/t1/previews/p1': () => json(200, ready()),
   })
   renderAt('/trips/t1/optimize/p1', routes)
-  await screen.findByText('3 of 5 destinations scheduled')
-  expect(screen.queryByRole('button', { name: 'Apply Changes' })).not.toBeInTheDocument()
+  await screen.findByText(/3 of 5 scheduled/)
+  expect(screen.queryByRole('button', { name: /Apply/ })).not.toBeInTheDocument()
 })
 
 it('workspace starts trip and day optimization at the chosen pace', async () => {
@@ -148,4 +154,11 @@ it('optimize day sends the day', async () => {
   renderAt('/trips/t1', routes)
   await userEvent.click(within(await screen.findByRole('article', { name: 'Day 1' })).getByRole('button', { name: 'Optimize Day' }))
   await waitFor(() => expect(calls.find((c) => c.url.endsWith('/optimize'))?.body).toEqual({ mode: 'BALANCED', scope: 'DAY', dayIndex: 0 }))
+})
+
+it('blocks apply when places failed to load', async () => {
+  base(() => json(200, ready()), { 'GET /api/trips/t1/destinations': () => json(500, { detail: 'Could not load places.' }) })
+  renderAt('/trips/t1/optimize/p1', routes)
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load places.')
+  expect(screen.getByRole('button', { name: /Apply|Nothing/ })).toBeDisabled()
 })
