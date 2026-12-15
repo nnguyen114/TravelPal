@@ -48,18 +48,20 @@ function base(preview: () => Response, extra = {}) {
 it('shows changes first, then the full itinerary, then applies', async () => {
   const calls = base(() => json(200, ready()), { 'POST /api/trips/t1/previews/p1/apply': () => new Response(null, { status: 204 }) })
   renderAt('/trips/t1/optimize/p1', routes)
-  expect(await screen.findByText('3 of 5 scheduled · 1 moved · 1 newly scheduled · 2 unscheduled')).toBeInTheDocument()
+  expect(await screen.findByText('3 of 5 scheduled · 1 moved · 1 newly scheduled · 2 unscheduled · 1 need review')).toBeInTheDocument()
   expect(screen.getByRole('heading', { name: 'Review changes' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Changes (2)' })).toBeInTheDocument()
   expect(screen.getByText('Meiji Jingu').parentElement).toHaveTextContent('Day 1, 09:00 → Day 2, 09:00')
   expect(screen.getByText('Senso-ji').parentElement).toHaveTextContent('Now Day 1, 10:00')
   expect(screen.getByText('VERIFIED')).toBeInTheDocument()
   expect(screen.getByText(/Check Teamlab hours/)).toBeInTheDocument()
-  // Counts agree: both leftovers are listed once under Not scheduled, nothing under Needs review.
+  // Each leftover is listed once: flagged ones under Needs review, even without a day; counts stay independent.
   const left = screen.getByRole('region', { name: 'Not scheduled' })
-  expect(within(left).getByText('Not scheduled (2)')).toBeInTheDocument()
-  expect(within(left).getByText('Hours unknown')).toBeInTheDocument()
-  expect(screen.queryByRole('region', { name: 'Needs review' })).not.toBeInTheDocument()
+  expect(within(left).getByText('Not scheduled (1)')).toBeInTheDocument()
+  const rev = screen.getByRole('region', { name: 'Needs review' })
+  expect(within(rev).getByText('Needs review (1)')).toBeInTheDocument()
+  expect(within(rev).getByText('Teamlab').parentElement).toHaveTextContent('Hours unknown · Not scheduled')
+  expect(screen.getByText(/2 unscheduled · 1 need review/)).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Full itinerary' }))
   const day2 = screen.getByRole('group', { name: 'Day 2 preview' })
   expect(within(day2).getByText('Dinner').closest('li')).toHaveTextContent('Locked')
@@ -161,4 +163,18 @@ it('blocks apply when places failed to load', async () => {
   renderAt('/trips/t1/optimize/p1', routes)
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not load places.')
   expect(screen.getByRole('button', { name: /Apply|Nothing/ })).toBeDisabled()
+})
+
+it('shows a stop pushed off its day as a removal, enough to enable Apply on its own', async () => {
+  const r = ready()
+  const removeOnly = ready({ result: { ...r.result!,
+    items: [{ id: 'a', dayIndex: 0, position: 0, startTime: '09:00' }, { id: 'b', dayIndex: null, position: null, startTime: null }],
+    moved: [], added: [], unscheduled: ['b'], keptLocked: [], needsReview: [] } })
+  base(() => json(200, removeOnly), { 'GET /api/trips/t1/destinations': () => json(200, [dest('a', 0, 0, { name: 'Meiji Jingu', startTime: '09:00:00' }), dest('b', 1, 0, { name: 'Senso-ji', startTime: '10:00:00' })]) })
+  renderAt('/trips/t1/optimize/p1', routes)
+  expect(await screen.findByRole('button', { name: 'Changes (1)' })).toBeInTheDocument()
+  const changes = screen.getByRole('region', { name: 'Changes' })
+  expect(within(changes).getByText('Senso-ji').parentElement).toHaveTextContent('Day 2, 10:00 → Not scheduled')
+  expect(screen.getByText(/1 removed from days/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Apply 1 change' })).toBeEnabled()
 })

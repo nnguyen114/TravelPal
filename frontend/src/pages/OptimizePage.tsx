@@ -25,10 +25,12 @@ function Plan({ trip, preview, result, destinations, changes, entries }:
   const scheduled = entries.filter((e) => e.to.day !== null).length
   const count = (k: DiffEntry['kind']) => entries.filter((e) => e.kind === k).length
   const unscheduled = entries.filter((e) => e.to.day === null)
-  const review = entries.filter((e) => e.review && e.to.day !== null)
+  const leftOut = unscheduled.filter((e) => !e.review) // flagged ones are listed once, under Needs review
+  const review = entries.filter((e) => e.review)
+  const removed = changes.filter((e) => e.kind === 'removed')
   const summary = [`${scheduled} of ${entries.length} scheduled`, `${count('moved')} moved`,
     count('time') ? `${count('time')} retimed` : '', count('order') ? `${count('order')} reordered` : '',
-    `${count('new')} newly scheduled`, `${unscheduled.length} unscheduled`, review.length ? `${review.length} need review` : '']
+    `${count('new')} newly scheduled`, removed.length ? `${removed.length} removed from days` : '', `${unscheduled.length} unscheduled`, review.length ? `${review.length} need review` : '']
     .filter(Boolean).join(' · ')
   const dayCount = trip.dayCount
   const groups = Array.from({ length: dayCount }, (_, i) => changes.filter((e) => e.to.day === i)).map((list, i) => ({ i, list })).filter((g) => g.list.length)
@@ -48,6 +50,16 @@ function Plan({ trip, preview, result, destinations, changes, entries }:
       {!full && (
         <section aria-label="Changes" className="review-changes">
           {changes.length === 0 && <p className="muted">No stops would change.</p>}
+          {removed.length > 0 && (
+            <div className="review-group">
+              <h2>Removed from days</h2>
+              <ul>
+                {removed.map((e) => (
+                  <li key={e.id}><span className="review-name">{e.name}</span><span className="review-delta">{change(e)}</span></li>
+                ))}
+              </ul>
+            </div>
+          )}
           {groups.map(({ i, list }) => (
             <div key={i} className="review-group">
               <h2><span className="dot" style={{ background: dayColor(i) }} aria-hidden="true" /> Day {i + 1}
@@ -86,12 +98,12 @@ function Plan({ trip, preview, result, destinations, changes, entries }:
         </section>
       )}
 
-      {unscheduled.length > 0 && (
+      {leftOut.length > 0 && (
         <section className="review-group" aria-label="Not scheduled">
-          <h2>Not scheduled ({unscheduled.length})</h2>
+          <h2>Not scheduled ({leftOut.length})</h2>
           <ul>
-            {unscheduled.map((e) => (
-              <li key={e.id}><span className="review-name">{e.name}</span><span className="review-delta">{e.review ?? 'Stays in Unscheduled'}</span></li>
+            {leftOut.map((e) => (
+              <li key={e.id}><span className="review-name">{e.name}</span><span className="review-delta">{e.kind === 'removed' ? `Was ${slot(e.from)}` : e.review ?? 'Stays in Unscheduled'}</span></li>
             ))}
           </ul>
         </section>
