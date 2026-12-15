@@ -4,6 +4,7 @@ import { Route } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import { dest, entry, json, mockApi, renderAt, trip } from '../test-utils'
 import { TripPage } from './TripPage'
+import { addressLabel } from './DayCard'
 
 vi.mock('../map/TripMap', () => ({
   TripMap: ({ onSelect, days }: { onSelect: (id: string) => void; days: { stops: { id: string; name: string }[] }[] }) => (
@@ -342,4 +343,44 @@ it('offers Same day in the edit dialog', async () => {
   await userEvent.selectOptions(screen.getByLabelText('Flexibility'), 'Same day')
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toMatchObject({ flexibility: 'SAME_DAY' }))
+})
+
+it('opens the assistant drawer from the Assistant button in the trip toolbar', async () => {
+  api()
+  renderAt('/trips/t1', routes)
+  expect(screen.queryByRole('button', { name: 'Ask AI' })).not.toBeInTheDocument()
+  const toolbar = (await screen.findByRole('button', { name: 'Add Destination' })).parentElement!
+  await userEvent.click(within(toolbar).getByRole('button', { name: 'Assistant' }))
+  expect(await screen.findByRole('dialog', { name: 'AI assistant' })).toBeInTheDocument()
+})
+
+it('shows the street, not just the house number, as a stop subtitle', async () => {
+  mockApi({
+    'GET /api/trips/t1': () => json(200, trip()),
+    'GET /api/trips/t1/destinations': () => json(200, [dest('Cafe', 0, 0, { address: '16, Example Street, Tokyo', durationMin: null })]),
+  })
+  renderAt('/trips/t1', routes)
+  expect(await screen.findByText('16 Example Street')).toBeInTheDocument()
+  expect(addressLabel('Harajuku, Tokyo')).toBe('Harajuku')
+  expect(addressLabel('16')).toBe('16')
+  expect(addressLabel(null)).toBeUndefined()
+})
+
+it('collapses the map on narrow screens and remembers the choice for the session', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }))
+  sessionStorage.clear()
+  api()
+  const first = renderAt('/trips/t1', routes)
+  expect(await screen.findByRole('button', { name: 'marker Meiji Jingu' })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Hide map' }))
+  expect(screen.queryByRole('button', { name: 'marker Meiji Jingu' })).not.toBeInTheDocument()
+  expect(screen.getByRole('group', { name: 'Show day on map' })).toBeInTheDocument()
+  expect(sessionStorage.getItem('tp-map-hidden')).toBe('1')
+  first.unmount()
+  renderAt('/trips/t1', routes)
+  expect(await screen.findByRole('button', { name: 'Show map' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'marker Meiji Jingu' })).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Show map' }))
+  expect(await screen.findByRole('button', { name: 'marker Meiji Jingu' })).toBeInTheDocument()
+  expect(sessionStorage.getItem('tp-map-hidden')).toBe('0')
 })

@@ -48,7 +48,7 @@ it('adds the places it picks when the traveler taps Add, with Undo', async () =>
       { name: 'Tsukiji', day_number: 2 }, { name: 'Tiny bar', day_number: 0 }, { name: 'Dup', day_number: 0 }] }],
     ['text', { text: 'Added 3 places. Optimize Trip will order the days.' }], ['done', {}]))
   renderAt('/trips/t1', routes)
-  await userEvent.click(await screen.findByRole('button', { name: 'Ask AI' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Assistant' }))
   await userEvent.type(screen.getByLabelText('Message the assistant'), 'Plan my days{Enter}')
   expect(await screen.findByText('Added 3 places. Optimize Trip will order the days.')).toBeInTheDocument()
   const sent = calls.find((c) => c.url.endsWith('/assistant'))!.body as { messages: { role: string; content: string }[] }
@@ -75,11 +75,11 @@ it('adds the places it picks when the traveler taps Add, with Undo', async () =>
 it('keeps added places and their Undo when the drawer is closed and reopened', async () => {
   const calls = setup(() => sse(['proposal', { type: 'places', places: [{ name: 'Tsukiji', day_number: 1 }] }], ['done', {}]))
   renderAt('/trips/t1', routes)
-  await userEvent.click(await screen.findByRole('button', { name: 'Ask AI' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Assistant' }))
   await userEvent.type(screen.getByLabelText('Message the assistant'), 'Plan my days{Enter}')
   await tapAdd()
   await userEvent.click(screen.getByRole('button', { name: 'Close assistant' }))
-  await userEvent.click(screen.getByRole('button', { name: 'Ask AI' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Assistant' }))
   await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
   expect(await screen.findByText('Removed.')).toBeInTheDocument()
   expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1)
@@ -90,7 +90,7 @@ it('keeps places whose delete failed so Undo can be retried', async () => {
   const calls = setup(() => sse(['proposal', { type: 'places', places: [{ name: 'Tsukiji', day_number: 1 }, { name: 'Tiny bar', day_number: 0 }] }], ['done', {}]),
     'OWNER', { 'DELETE /api/trips/t1/destinations/d-Tiny bar': () => (tries++ ? new Response(null, { status: 204 }) : json(500, { detail: 'boom' })) })
   renderAt('/trips/t1', routes)
-  await userEvent.click(await screen.findByRole('button', { name: 'Ask AI' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Assistant' }))
   await userEvent.type(screen.getByLabelText('Message the assistant'), 'Plan my days{Enter}')
   await tapAdd()
   await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
@@ -105,7 +105,7 @@ it('keeps a place someone edited since instead of undoing over it', async () => 
   const calls = setup(() => sse(['proposal', { type: 'places', places: [{ name: 'Tsukiji', day_number: 1 }, { name: 'Tiny bar', day_number: 0 }] }], ['done', {}]),
     'OWNER', { 'DELETE /api/trips/t1/destinations/d-Tiny bar': () => json(409, { detail: 'It changed since' }) })
   renderAt('/trips/t1', routes)
-  await userEvent.click(await screen.findByRole('button', { name: 'Ask AI' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Assistant' }))
   await userEvent.type(screen.getByLabelText('Message the assistant'), 'Plan my days{Enter}')
   await tapAdd()
   await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
@@ -118,7 +118,7 @@ it('looks a place up only in the city the assistant named', async () => {
   const calls = setup(() => sse(['proposal', { type: 'places', places: [
     { name: 'Tsukiji', day_number: 1, city: 'Tokyo' }, { name: 'Ichiran', day_number: 0, city: 'Osaka' }] }], ['done', {}]))
   renderAt('/trips/t1', routes)
-  await userEvent.click(await screen.findByRole('button', { name: 'Ask AI' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Assistant' }))
   await userEvent.type(screen.getByLabelText('Message the assistant'), 'Plan my days{Enter}')
   await tapAdd()
   expect(await screen.findByText(/Added 2 to Destinations/)).toBeInTheDocument()
@@ -141,7 +141,7 @@ it('tells failed saves apart from duplicates, and keeps a named city to its own 
       ? [{ name: 'Far Temple', address: 'Gunma', lat: 36.39, lng: 139.06, providerId: 'osm:F' }] : []),
   })
   renderAt('/trips/t1', routes)
-  await userEvent.click(await screen.findByRole('button', { name: 'Ask AI' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Assistant' }))
   await userEvent.type(screen.getByLabelText('Message the assistant'), 'Add these{Enter}')
   await tapAdd()
   expect(await screen.findByText(/Added 1 to Destinations · 1 not on the map yet · 1 already in the trip · 1 couldn't be saved/)).toBeInTheDocument()
@@ -150,7 +150,7 @@ it('tells failed saves apart from duplicates, and keeps a named city to its own 
 it('says so when the reply is cut off before it finishes', async () => {
   setup(() => sse(['status', { text: 'Finding food in Tokyo…' }]))
   renderAt('/trips/t1', routes)
-  await userEvent.click(await screen.findByRole('button', { name: 'Ask AI' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Assistant' }))
   await userEvent.type(screen.getByLabelText('Message the assistant'), 'food{Enter}')
   expect(await screen.findByRole('alert')).toHaveTextContent('The reply was cut off. Try again.')
 })
@@ -161,7 +161,7 @@ it('keeps a draft typed while the assistant is still replying', async () => {
     start: (c) => c.enqueue(new TextEncoder().encode('event: status\ndata: {"text":"Thinking…"}\n\n')),
   }), { status: 200 }))
   renderAt('/trips/t1', routes)
-  await userEvent.click(await screen.findByRole('button', { name: 'Ask AI' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Assistant' }))
   const box = screen.getByLabelText('Message the assistant')
   await userEvent.type(box, 'first{Enter}')
   expect(await screen.findByText('Thinking…')).toBeInTheDocument()
@@ -169,14 +169,14 @@ it('keeps a draft typed while the assistant is still replying', async () => {
   expect(box).toHaveValue('next question')
 })
 
-it('moves focus into the drawer, closes on Escape, and hands focus back to Ask AI', async () => {
+it('moves focus into the drawer, closes on Escape, and hands focus back to the Assistant button', async () => {
   setup(() => sse(['done', {}]))
   renderAt('/trips/t1', routes)
-  await userEvent.click(await screen.findByRole('button', { name: 'Ask AI' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Assistant' }))
   expect(screen.getByLabelText('Message the assistant')).toHaveFocus()
   await userEvent.keyboard('{Escape}')
   expect(screen.queryByRole('dialog', { name: 'AI assistant' })).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Ask AI' })).toHaveFocus()
+  expect(screen.getByRole('button', { name: 'Assistant' })).toHaveFocus()
 })
 
 it('shows what it is doing while it searches', async () => {
@@ -185,7 +185,7 @@ it('shows what it is doing while it searches', async () => {
     start: (c) => c.enqueue(new TextEncoder().encode('event: status\ndata: {"text":"Finding food in Hue…"}\n\n')),
   }), { status: 200 }))
   renderAt('/trips/t1', routes)
-  await userEvent.click(await screen.findByRole('button', { name: 'Ask AI' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Assistant' }))
   await userEvent.type(screen.getByLabelText('Message the assistant'), 'food in Hue{Enter}')
   expect(await screen.findByText('Finding food in Hue…')).toBeInTheDocument()
 })
@@ -193,7 +193,7 @@ it('shows what it is doing while it searches', async () => {
 it('turns an optimize proposal into a preview run', async () => {
   const calls = setup(() => sse(['proposal', { type: 'optimize', mode: 'RELAXED', day_number: 3, instructions: 'slow morning' }], ['done', {}]))
   renderAt('/trips/t1', routes)
-  await userEvent.click(await screen.findByRole('button', { name: 'Ask AI' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Assistant' }))
   await userEvent.click(screen.getByRole('button', { name: 'Make Day 2 lighter' }))
   expect(await screen.findByText(/Relaxed plan for Day 3/)).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Preview plan' }))
@@ -205,7 +205,7 @@ it('shows assistant errors, keeps viewers read-only, and closes', async () => {
   setup(() => sse(['error', { message: 'The assistant is unavailable right now.' }],
     ['proposal', { type: 'optimize', mode: 'PACKED', day_number: 0, instructions: '' }], ['done', {}]), 'VIEWER')
   renderAt('/trips/t1', routes)
-  await userEvent.click(await screen.findByRole('button', { name: 'Ask AI' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Assistant' }))
   await userEvent.type(screen.getByLabelText('Message the assistant'), 'hi{Enter}')
   expect(await screen.findByRole('alert')).toHaveTextContent('unavailable')
   expect(screen.getByRole('button', { name: 'Only editors can optimize' })).toBeDisabled()
@@ -217,7 +217,7 @@ it('shows assistant errors, keeps viewers read-only, and closes', async () => {
 it('surfaces HTTP failures like quota limits', async () => {
   setup(() => json(429, { detail: "You've hit the hourly AI limit. Try again later." }))
   renderAt('/trips/t1', routes)
-  await userEvent.click(await screen.findByRole('button', { name: 'Ask AI' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Assistant' }))
   await userEvent.type(screen.getByLabelText('Message the assistant'), 'hi{Enter}')
   await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('hourly AI limit'))
 })
