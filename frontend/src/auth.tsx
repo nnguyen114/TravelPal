@@ -24,10 +24,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   useEffect(() => {
-    refreshSession().then((s) => {
-      setUser(s?.user ?? null)
-      setReady(true)
-    })
+    refreshSession().then((s) => setUser(s?.user ?? null)).finally(() => setReady(true))
   }, [])
 
   const value: AuthState = {
@@ -37,11 +34,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     register: async (email, password, displayName) =>
       setUser(await startSession('/api/auth/register', { email, password, displayName })),
     logout: async () => {
-      try {
-        await endSession()
-      } finally {
-        signedOut()
-      }
+      await endSession()
+      signedOut()
     },
     deleteAccount: async (password) => {
       await deleteAccount(password)

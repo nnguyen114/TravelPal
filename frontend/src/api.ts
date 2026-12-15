@@ -2,6 +2,7 @@ export type User = { id: string; email: string; displayName: string }
 type Session = { accessToken: string; user: User }
 
 let accessToken: string | null = null
+let userId: string | null = null // who this tab is signed in as; a refresh for anyone else means the shared cookie changed hands
 let refreshing: Promise<Session | null> | null = null
 
 export class ApiError extends Error {
@@ -49,16 +50,26 @@ async function postWithCsrf(path: string): Promise<Response> {
 
 /** Trades the HttpOnly refresh cookie for a new access token. Concurrent callers share one request. */
 export function refreshSession(): Promise<Session | null> {
-  refreshing ??= postWithCsrf('/api/auth/refresh')
+  // The lock makes tabs take turns, so each one sends the cookie the previous tab just rotated (no replay).
+  const post = () => postWithCsrf('/api/auth/refresh')
+  refreshing ??= (navigator.locks ? navigator.locks.request('travelpal-refresh', post) : post())
     .then(async (res) => {
       if (!res.ok) {
-        accessToken = null
+        accessToken = userId = null
         return null
       }
       const s = (await res.json()) as Session
+      if (userId && userId !== s.user.id) {
+        // Another tab signed in as someone else: never hand their token to this tab's cache; boot fresh.
+        accessToken = userId = null
+        window.location.reload()
+        return null
+      }
       accessToken = s.accessToken
+      userId = s.user.id
       return s
     })
+    .catch(() => null)
     .finally(() => (refreshing = null))
   return refreshing
 }
@@ -76,22 +87,21 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
 export async function startSession(path: '/api/auth/login' | '/api/auth/register', body: unknown): Promise<User> {
   const s = await parse<Session>(await send(path, { method: 'POST', body: JSON.stringify(body) }))
   accessToken = s.accessToken
+  userId = s.user.id
   return s.user
 }
 
-/** Forgets the access token even if the server can't be reached; the server ends the session when it can. */
+/** Throws if the server couldn't end the session (the cookie would still be valid), leaving the user signed in. */
 export async function endSession(): Promise<void> {
-  try {
-    await postWithCsrf('/api/auth/logout')
-  } finally {
-    accessToken = null
-  }
+  const res = await postWithCsrf('/api/auth/logout')
+  if (!res.ok) throw new ApiError(res.status, "Couldn't sign out. Check your connection and try again.")
+  accessToken = userId = null
 }
 
 /** Permanently deletes the signed-in account (the password is checked again on the server). */
 export async function deleteAccount(password: string): Promise<void> {
   await parse<void>(await send('/api/me', { method: 'DELETE', body: JSON.stringify({ password }) }))
-  accessToken = null
+  accessToken = userId = null
 }
 
 /**
