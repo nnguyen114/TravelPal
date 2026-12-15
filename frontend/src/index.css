@@ -127,10 +127,8 @@ dialog input, dialog select, dialog textarea { min-width: 0; }
 /* It's a <dialog>: undo the centered-dialog defaults so it stays a full-height panel on the right. */
 .assistant { margin: 0; left: auto; height: auto; max-width: none; max-height: none; padding: 0; border: 0; border-radius: 0; color: var(--ink); }
 .assistant:not([open]) { display: none; }
-.ask-ai[hidden] { display: none; }
 .bubble-user { max-width: 86%; background: var(--accent-tint); border-radius: 18px 18px 4px 18px; padding: 12px 14px; font-size: 14px; line-height: 1.5; white-space: pre-wrap; }
 .bubble-ai { max-width: 92%; background: var(--bg); border-radius: 18px 18px 18px 4px; padding: 12px 14px; font-size: 14px; line-height: 1.55; white-space: pre-wrap; }
-.ask-ai { position: fixed; right: 32px; bottom: 28px; min-height: 52px; padding: 0 22px 0 18px; font-size: 15px; box-shadow: 0 8px 24px rgba(28,36,48,.22); z-index: 10; }
 
 @media (max-width: 1100px) {
   /* Narrow: the map sits above the days and stays pinned under the header, so the day picker is always in reach. */
@@ -144,7 +142,6 @@ dialog input, dialog select, dialog textarea { min-width: 0; }
   .stop-main { flex-basis: calc(100% - 110px); }
   .stop-actions { width: 100%; justify-content: flex-end; }
   .assistant { top: 10vh; border-radius: 22px 22px 0 0; border-left: 0; }
-  .ask-ai { right: 16px; bottom: 16px; }
   .optimize-page { padding: 20px 16px 40px !important; }
   /* Phones: the full header would eat the screen; only the map and its day picker stay pinned. */
   .trip-head { position: static; }
@@ -215,8 +212,6 @@ button.avatar:hover { transform: scale(1.1); }
 .segmented button:active { transform: scale(.95); }
 .day-chip { transition: background .2s, color .2s, transform .25s var(--spring); }
 .day-chip:hover { transform: translateY(-1px); }
-.ask-ai .sparkle-icon, .ask-ai svg { transition: transform .5s var(--spring); }
-.ask-ai:hover svg { transform: rotate(20deg) scale(1.15); }
 
 /* Dialogs and drawers arrive instead of appearing */
 dialog[open] { animation: pop-in .35s var(--spring); }

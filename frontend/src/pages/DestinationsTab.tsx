@@ -6,6 +6,7 @@ import { PlusIcon, SparkleIcon } from '../icons'
 import { PaceSwitch, useOptimize } from '../optimize'
 import { bestTime, canEdit, dayColor, dayDate, formatDay, toInput } from '../trip'
 import { Empty } from '../art'
+import { AssistantButton } from './TripHeader'
 import { DiscoverSheet, type DiscoverAsk } from '../discover'
 import type { Destination, Mode, Trip } from '../types'
 
@@ -43,7 +44,7 @@ function AddToDay({ trip, d }: { trip: Trip; d: Destination }) {
   )
 }
 
-export function DestinationsTab({ trip, destinations }: { trip: Trip; destinations: Destination[] }) {
+export function DestinationsTab({ trip, destinations, onAssistant }: { trip: Trip; destinations: Destination[]; onAssistant: (opener: HTMLElement) => void }) {
   const [filter, setFilter] = useState<Filter>('all')
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<Destination | null>(null)
@@ -64,7 +65,8 @@ export function DestinationsTab({ trip, destinations }: { trip: Trip; destinatio
             </button>
           ))}
         </div>
-        <div className="row" style={{ gap: 10 }}>
+        <div className="row toolbar" style={{ gap: 10 }}>
+          <AssistantButton onOpen={onAssistant} />
           <button className="btn" onClick={() => setDiscover({ dayIndex: null, context: `Anywhere in ${trip.cities[0]?.name ?? 'the trip'}` })}>Find More Places</button>
           {canEdit(trip) && <button className="btn" onClick={() => setAdding(true)}><PlusIcon /> Add Destination</button>}
         </div>

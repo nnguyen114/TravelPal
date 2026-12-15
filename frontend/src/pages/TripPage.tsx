@@ -1,8 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { flushSync } from 'react-dom'
 import { Link, useLocation, useParams } from 'react-router'
 import { api } from '../api'
-import { AskAiButton, AssistantDrawer } from '../assistant'
+import { AssistantDrawer } from '../assistant'
 import { PaceSwitch, useOptimize } from '../optimize'
 import { PlusIcon, SparkleIcon } from '../icons'
 import { byDay, canEdit, cityForDay, dayColor, dayDate, entriesForDay, formatDay } from '../trip'
@@ -13,7 +12,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { Destination, Entry, ImportResult, Mode, Trip } from '../types'
 import { SuggestionsTab } from './Suggestions'
 import { ActivityTab, MembersTab } from './CollabTabs'
-import { TripHeader, type Tab } from './TripHeader'
+import { AssistantButton, TripHeader, type Tab } from './TripHeader'
 import { DayCard } from './DayCard'
 import { DestinationsTab } from './DestinationsTab'
 import { useTripQueries } from './TripQueries'
@@ -95,8 +94,8 @@ function DayPicker({ trip, days, active, onPick }: {
   )
 }
 
-function Itinerary({ trip, destinations, entries, firstDay }: {
-  trip: Trip; destinations: Destination[]; entries: Entry[]; firstDay: number | null
+function Itinerary({ trip, destinations, entries, firstDay, onAssistant }: {
+  trip: Trip; destinations: Destination[]; entries: Entry[]; firstDay: number | null; onAssistant: (opener: HTMLElement) => void
 }) {
   const days = useMemo(() => byDay(trip, destinations), [trip, destinations])
   const [mode, setMode] = useState<Mode>('BALANCED')
@@ -150,20 +149,19 @@ function Itinerary({ trip, destinations, entries, firstDay }: {
           {canEdit(trip)
             ? <PaceSwitch value={mode} onChange={setMode} />
             : <span className="muted" style={{ fontSize: 14, fontWeight: 600 }}>{trip.dayCount} days · {destinations.length} places</span>}
-          {canEdit(trip) && (
-            <div className="row" style={{ gap: 10 }}>
-              <button className="btn" onClick={() => setAdding(activeDay)}><PlusIcon /> Add Destination</button>
-              <button className="btn btn-primary" disabled={optimize.isPending || destinations.length === 0}
-                onClick={() => optimize.mutate({ mode, scope: 'TRIP' })}><SparkleIcon /> Optimize Trip</button>
-            </div>
-          )}
+          <div className="row toolbar" style={{ gap: 10 }}>
+            {canEdit(trip) && <button className="btn" onClick={() => setAdding(activeDay)}><PlusIcon /> Add Destination</button>}
+            <AssistantButton onOpen={onAssistant} />
+            {canEdit(trip) && <button className="btn btn-primary" disabled={optimize.isPending || destinations.length === 0}
+              onClick={() => optimize.mutate({ mode, scope: 'TRIP' })}><SparkleIcon /> Optimize Trip</button>}
+          </div>
         </div>
         {optimize.error && <div role="alert" className="error">{optimize.error.message}</div>}
         {destinations.length === 0 && (
           <div className="card" style={{ padding: 22 }}>
             <h2 style={{ fontSize: 18, fontWeight: 800 }}>Start with the places you want to go</h2>
             <p className="muted" style={{ margin: '6px 0 0', fontSize: 14 }}>
-              Add them one at a time, or paste a whole list into <strong>Ask AI</strong>. Then Optimize Trip sorts them into days.
+              Add them one at a time, or paste a whole list into the <strong>Assistant</strong>. Then Optimize Trip sorts them into days.
             </p>
           </div>
         )}
@@ -245,12 +243,12 @@ export function TripPage({ tab }: { tab: Tab }) {
   const { tripId } = useParams()
   const imported = (useLocation().state as { imported?: ImportResult } | null)?.imported
   const [askOpen, setAskOpen] = useState(false)
-  const askButton = useRef<HTMLButtonElement>(null)
-  /** Shows Ask AI again first, so keyboard focus can land back on it. */
+  const opener = useRef<HTMLElement | null>(null)
   function closeAsk() {
-    flushSync(() => setAskOpen(false))
-    askButton.current?.focus()
+    setAskOpen(false)
+    opener.current?.focus()
   }
+  const openAsk = (el: HTMLElement) => { opener.current = el; setAskOpen(true) }
   const { trip, destinations, entries, proposals } = useTripQueries(tripId)
   if (trip.error || destinations.error) {
     return (
@@ -264,15 +262,13 @@ export function TripPage({ tab }: { tab: Tab }) {
   return (
     <>
       <TripHeader trip={trip.data} tab={tab} openProposals={proposals.data?.OPEN ?? 0} />
-      {tab === 'main' && <Itinerary trip={trip.data} destinations={destinations.data} entries={entries.data ?? []} firstDay={imported?.firstDayIndex ?? null} />}
+      {tab === 'main' && <Itinerary trip={trip.data} destinations={destinations.data} entries={entries.data ?? []} firstDay={imported?.firstDayIndex ?? null} onAssistant={openAsk} />}
       {imported && <ImportToast trip={trip.data} result={imported} />}
-      {tab === 'destinations' && <DestinationsTab trip={trip.data} destinations={destinations.data} />}
+      {tab === 'destinations' && <DestinationsTab trip={trip.data} destinations={destinations.data} onAssistant={openAsk} />}
       {tab === 'suggestions' && <SuggestionsTab trip={trip.data} destinations={destinations.data} />}
       {tab === 'members' && <MembersTab trip={trip.data} />}
       {tab === 'activity' && <ActivityTab trip={trip.data} />}
       <AssistantDrawer key={trip.data.id} trip={trip.data} open={askOpen} onClose={closeAsk} />
-      {/* Kept mounted (just hidden) so focus can return to it when the drawer closes. */}
-      <AskAiButton ref={askButton} hidden={askOpen} onClick={() => setAskOpen(true)} />
     </>
   )
 }

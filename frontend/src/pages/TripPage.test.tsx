@@ -343,3 +343,12 @@ it('offers Same day in the edit dialog', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toMatchObject({ flexibility: 'SAME_DAY' }))
 })
+
+it('opens the assistant drawer from the Assistant button in the trip toolbar', async () => {
+  api()
+  renderAt('/trips/t1', routes)
+  expect(screen.queryByRole('button', { name: 'Ask AI' })).not.toBeInTheDocument()
+  const toolbar = (await screen.findByRole('button', { name: 'Add Destination' })).parentElement!
+  await userEvent.click(within(toolbar).getByRole('button', { name: 'Assistant' }))
+  expect(await screen.findByRole('dialog', { name: 'AI assistant' })).toBeInTheDocument()
+})

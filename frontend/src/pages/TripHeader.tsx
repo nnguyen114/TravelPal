@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { useAuth } from '../auth'
 import { InviteDialog } from '../dialogs'
-import { LinkIcon, LockIcon, Logo } from '../icons'
+import { ChatIcon, LinkIcon, LockIcon, Logo } from '../icons'
 import { CitiesButton } from '../cities'
 import { canEdit, countdown, formatRange } from '../trip'
 import type { Trip } from '../types'
@@ -70,4 +70,9 @@ export function TripHeader({ trip, tab, openProposals }: { trip: Trip; tab: Tab;
       {inviting && <InviteDialog trip={trip} onClose={() => setInviting(false)} />}
     </header>
   )
+}
+
+/** Opens the assistant drawer; the button remembers itself so focus returns here when the drawer closes. */
+export function AssistantButton({ onOpen }: { onOpen: (opener: HTMLElement) => void }) {
+  return <button className="btn" onClick={(e) => onOpen(e.currentTarget)}><ChatIcon /> Assistant</button>
 }
