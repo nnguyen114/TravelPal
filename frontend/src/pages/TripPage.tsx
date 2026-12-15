@@ -94,6 +94,22 @@ function DayPicker({ trip, days, active, onPick }: {
   )
 }
 
+const MAP_KEY = 'tp-map-hidden'
+const NARROW = '(max-width: 1100px)'
+
+/** Whether the map sits above the itinerary (narrow screens), where it can be collapsed to just the day switcher. */
+function useNarrow() {
+  const [narrow, setNarrow] = useState(() => typeof matchMedia === 'function' && matchMedia(NARROW).matches)
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') return
+    const mq = matchMedia(NARROW)
+    const on = () => setNarrow(mq.matches)
+    mq.addEventListener?.('change', on)
+    return () => mq.removeEventListener?.('change', on)
+  }, [])
+  return narrow
+}
+
 function Itinerary({ trip, destinations, entries, firstDay, onAssistant }: {
   trip: Trip; destinations: Destination[]; entries: Entry[]; firstDay: number | null; onAssistant: (opener: HTMLElement) => void
 }) {
@@ -109,7 +125,14 @@ function Itinerary({ trip, destinations, entries, firstDay, onAssistant }: {
   const [discover, setDiscover] = useState<DiscoverAsk | null>(null)
   const list = useRef<HTMLElement>(null)
   const mapPanel = useRef<HTMLElement>(null)
+  const [mapHidden, setMapHidden] = useState(() => sessionStorage.getItem(MAP_KEY) === '1')
+  const narrow = useNarrow()
+  const collapsed = mapHidden && narrow
   const stack = useStickyStack(mapPanel)
+  function toggleMap() {
+    sessionStorage.setItem(MAP_KEY, mapHidden ? '0' : '1')
+    setMapHidden(!mapHidden)
+  }
   // After someone picks a day, the scroll that brings it into view mustn't hand the map to its neighbour.
   const pickedAt = useRef(0)
 
@@ -189,8 +212,11 @@ function Itinerary({ trip, destinations, entries, firstDay, onAssistant }: {
       </section>
 
       <section ref={mapPanel} aria-label="Map" className="card map-panel">
-        <DayPicker trip={trip} days={days} active={activeDay} onPick={pickDay} />
-        <div className="map-box">
+        <div className="map-bar">
+          <DayPicker trip={trip} days={days} active={activeDay} onPick={pickDay} />
+          <button className="btn btn-soft map-toggle" aria-expanded={!collapsed} onClick={toggleMap}>{collapsed ? 'Show map' : 'Hide map'}</button>
+        </div>
+        {!collapsed && <div className="map-box">
           <Suspense fallback={null}>
             <TripMap days={days.map((stops, i) => ({ color: dayColor(i), stops, home: cityPoint(trip, i) }))} activeDay={activeDay} selectedId={selectedId}
               onSelect={selectFromMap} center={firstCity ? [firstCity.lng!, firstCity.lat!] : undefined} />
@@ -199,7 +225,7 @@ function Itinerary({ trip, destinations, entries, firstDay, onAssistant }: {
             <svg width="34" height="8" viewBox="0 0 34 8" aria-hidden="true"><path d="M2 4 L32 4" stroke="#14A098" strokeWidth="3" strokeDasharray="2 6" strokeLinecap="round" /></svg>
             <span>Dotted lines show visit order, not walking routes or travel times.</span>
           </div>
-        </div>
+        </div>}
       </section>
 
       {adding !== undefined && <AddDestinationDialog trip={trip} day={adding} onClose={() => setAdding(undefined)} />}

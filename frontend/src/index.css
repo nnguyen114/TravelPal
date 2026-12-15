@@ -157,7 +157,6 @@ dialog input, dialog select, dialog textarea { min-width: 0; }
 .btn { overflow: hidden; transition: transform .3s var(--spring), box-shadow .3s var(--ease), background .2s, border-color .2s, color .2s; }
 .btn:not(:disabled):hover { transform: translateY(-1px); border-color: #C9C4B8; }
 .btn:not(:disabled):active { transform: scale(.97); transition-duration: .1s; }
-.btn-primary:not(.ask-ai) { position: relative; }
 .btn-primary { box-shadow: 0 4px 12px rgba(14, 124, 116, .25), inset 0 1px 0 rgba(255, 255, 255, .18); }
 .btn-primary:not(:disabled):hover { border-color: var(--accent-ink); box-shadow: 0 8px 20px rgba(14, 124, 116, .32), inset 0 1px 0 rgba(255, 255, 255, .18); }
 .btn-primary::after { content: ''; position: absolute; top: 0; bottom: 0; width: 40%; left: -60%; transform: skewX(-20deg); pointer-events: none;
@@ -349,3 +348,52 @@ main.page, .workspace, .optimize-page { animation: rise .5s var(--ease) both; }
 .cities-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .cities-name { flex: 1; font-weight: 600; }
 .cities-form { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; }
+
+/* ---------- Trip page: header, tabs, map toggle, compact stops ---------- */
+.trip-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "brand actions me" "meta actions me"; align-items: center; gap: 4px 16px; }
+.trip-brand { grid-area: brand; display: flex; align-items: center; gap: 14px; min-width: 0; }
+.trip-meta { grid-area: meta; margin: 0; font-size: 14px; font-weight: 500; display: flex; align-items: center; flex-wrap: wrap; white-space: pre; }
+.trip-meta svg { vertical-align: -1px; }
+.trip-actions { grid-area: actions; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.trip-bar .me-link { grid-area: me; }
+.map-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.map-bar .day-picker, .map-bar [role='group'] { flex: 1 1 auto; min-width: 0; }
+.map-toggle { display: none; flex: none; }
+.tabs { position: relative; }
+.tabs a { flex: none; scroll-margin-inline: 24px; }
+
+@media (max-width: 1100px) {
+  .map-toggle { display: inline-flex; }
+}
+@media (max-width: 640px) {
+  .trip-bar { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "brand me" "meta meta" "actions actions"; padding-bottom: 4px; }
+  .trip-brand h1 { font-size: 20px !important; overflow-wrap: anywhere; }
+  .trip-bar .me-link span:last-child { display: none; }
+  .trip-bar .me-link { padding: 3px; }
+  .trip-actions { gap: 8px; }
+  .trip-actions .btn { padding: 0 14px; }
+  .trip-actions > div:last-child { margin-left: auto; }
+  /* Tabs scroll sideways; a soft edge shows there is more until the end is reached. */
+  .tabs { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
+  .tabs[data-end='true'] { -webkit-mask-image: none; mask-image: none; }
+  /* Stops: a single line of text with a compact trailing cluster instead of a second row of buttons. */
+  .stop { flex-wrap: nowrap; gap: 8px; padding: 6px 4px 6px 8px; }
+  .stop > span:nth-child(2) { width: 44px !important; font-size: 13px !important; }
+  .stop-main { flex: 1 1 0; flex-basis: 0; }
+  .stop-actions { width: auto; gap: 0; }
+  .stop-actions .btn-soft { display: none; }
+  .stop-actions .icon-btn { width: 44px; height: 44px; }
+  .stop[data-selected='true'] .stop-actions .btn-soft { display: inline-flex; }
+  .stop[data-selected='true'] { flex-wrap: wrap; }
+  .stop[data-selected='true'] .stop-actions { width: 100%; justify-content: flex-end; }
+}
+
+/* Safe areas: notches and home indicators never cover content, and the page ends with room to spare. */
+.workspace { padding-left: max(32px, env(safe-area-inset-left)); padding-right: max(32px, env(safe-area-inset-right)); padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
+.topbar-inner { padding-left: max(32px, env(safe-area-inset-left)); padding-right: max(32px, env(safe-area-inset-right)); }
+@media (max-width: 640px) {
+  .workspace { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
+  .topbar-inner { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
+  .assistant { padding-bottom: env(safe-area-inset-bottom); }
+}
+.toast { bottom: calc(24px + env(safe-area-inset-bottom)); }
